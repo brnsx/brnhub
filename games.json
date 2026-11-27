@@ -73,5 +73,10 @@
     "Name": "Funky Friday",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/funkyfriday.lua",
     "Status": "Working"
+  },
+  "6447798030": {
+    "Name": "AirDrop Arena",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/airdroparena.lua",
+    "Status": "Limited"
   }
 }
