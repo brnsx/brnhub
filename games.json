@@ -78,5 +78,10 @@
     "Name": "AirDrop Arena",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/airdroparena.lua",
     "Status": "Limited"
+  },
+  "75407502025821": {
+    "Name": "Grapple Sniper Arena",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/grapplesniperarena.lua",
+    "Status": "Working"
   }
 }
