@@ -108,5 +108,10 @@
     "Name": "Slap Volleyball",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/slapvolleyball.lua",
     "Status": "Working"
+  },
+  "126509999114328": {
+    "Name": "99 Nights in the Forest",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/99nights.lua",
+    "Status": "Working"
   }
 }
