@@ -93,5 +93,10 @@
     "Name": "Basically FNF: Remix",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/bfnfr.lua",
     "Status": "Working"
+  },
+  "9872472334": {
+    "Name": "Evade",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/evade.lua",
+    "Status": "Working"
   }
 }
