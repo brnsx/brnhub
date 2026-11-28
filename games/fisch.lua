@@ -83,18 +83,6 @@ do
 end
 
 -- ================================================================= helpers
-local function copyToClipboard(text)
-    local g = getgenv and getgenv() or {}
-    for _, name in ipairs({ "writeclipboard", "clipboard", "setclipboard", "toclipboard" }) do
-        local v = g[name]
-        if v == nil then v = rawget(_G, name) end
-        if typeof(v) == "function" then
-            if pcall(v, text) then return true end
-        end
-    end
-    return false
-end
-
 local function notify(title, content, duration)
     if cfg.noNotifications then return end
     pcall(function()
@@ -284,11 +272,6 @@ local Window = Rayfield:CreateWindow({
         Enabled = false,
         FolderName = "BrNHub",
         FileName = "FischConfig",
-    },
-    Discord = {
-        Enabled = false,
-        Invite = "GgshjzxxFS",
-        RememberJoins = true,
     },
     KeySystem = false,
 })
@@ -495,14 +478,6 @@ Tabs.Info:CreateParagraph({
         .. "- Force UI Navigation so the shake button is selectable on any account\n"
         .. "- Anti-AFK built in\n\n"
         .. "Equip a rod, then turn on Auto-Cast. Press RightShift to open / close.",
-})
-
-Tabs.Info:CreateButton({
-    Name = "Our Discord Server",
-    Callback = function()
-        local copied = copyToClipboard("https://discord.gg/GgshjzxxFS")
-        notify("BrN Hub", copied and "Discord link copied" or "No clipboard API on this executor", 2)
-    end,
 })
 
 -- =========================================================== status thread
