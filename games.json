@@ -103,5 +103,10 @@
     "Name": "Fisch",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/fisch.lua",
     "Status": "Working"
+  },
+  "81668558039987": {
+    "Name": "Slap Volleyball",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/slapvolleyball.lua",
+    "Status": "Working"
   }
 }
