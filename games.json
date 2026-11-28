@@ -98,5 +98,10 @@
     "Name": "Evade",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/evade.lua",
     "Status": "Working"
+  },
+  "131716211654599": {
+    "Name": "Fisch",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/fisch.lua",
+    "Status": "Working"
   }
 }
