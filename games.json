@@ -83,5 +83,10 @@
     "Name": "Grapple Sniper Arena",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/grapplesniperarena.lua",
     "Status": "Working"
+  },
+  "537413528": {
+    "Name": "Build a Boat For Treasure",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/babft.lua",
+    "Status": "Working"
   }
 }
