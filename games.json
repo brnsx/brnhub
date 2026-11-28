@@ -88,5 +88,10 @@
     "Name": "Build a Boat For Treasure",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/babft.lua",
     "Status": "Working"
+  },
+  "537413528": {
+    "Name": "Basically FNF: Remix",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/bfnfr.lua",
+    "Status": "Working"
   }
 }
