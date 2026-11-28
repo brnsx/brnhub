@@ -1,6 +1,6 @@
 -- BFNFR Auto-Play
--- by iwakewar team
--- Premium GUI. Presses the REAL lane keys through VirtualInputManager
+-- BrN Hub (Rayfield UI)
+-- Presses the REAL lane keys through VirtualInputManager
 -- so the game's own KeyPress -> NoteInput runs: arrow/skin animation, character
 -- animation, combo, sound and the remote, exactly like a human press.
 -- Works with the player's own keybinds.
@@ -23,101 +23,107 @@ local mf = plr.PlayerGui:WaitForChild("Main"):WaitForChild("MatchFrame")
 local DataF = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("DataF")
 
 local genv0 = getgenv()
-if genv0.__bfnfrFluent and type(genv0.__bfnfrFluent.Destroy) == "function" then
-  pcall(function() genv0.__bfnfrFluent:Destroy() end)
+if genv0.__brnBfnfrUI and type(genv0.__brnBfnfrUI.Destroy) == "function" then
+    pcall(function() genv0.__brnBfnfrUI:Destroy() end)
 end
--- GUI loader: our own gui-lib/PrimordialUI.luau (flat dark "primordial" style).
--- If it cannot be downloaded - silently fall back to WindUI so the script never dies.
-local LIB_URL = "https://raw.githubusercontent.com/iww-dev/iwakewar-scripts/refs/heads/main/gui-lib/PrimordialUI.luau"
-local WINDUI_URL = "https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua"
-local GUI
-do
-  local ok, res = pcall(function()
-    return loadstring(game:HttpGet(LIB_URL))()
-  end)
-  if ok and type(res) == "table" and type(res.CreateWindow) == "function" then
-    GUI = res
-  else
-    warn("[BFNFR] PrimordialUI failed to load (" .. tostring(res) .. "), falling back to WindUI")
-    GUI = loadstring(game:HttpGet(WINDUI_URL))()
-    GUI.__fallback = true
-  end
-end
-genv0.__bfnfrFluent = GUI
+
+local RAYFIELD_URL = "https://sirius.menu/rayfield"
+local Rayfield = loadstring(game:HttpGet(RAYFIELD_URL))()
+genv0.__brnBfnfrUI = Rayfield
+
 local isPhone = UIS.TouchEnabled and not UIS.KeyboardEnabled
-local Window = GUI:CreateWindow({
-    Title = "iwakewar: BFNFR",
-    Subtitle = "by iwakewar team",
-    Footer = "by iwakewar team",
-    Version = "v2.0.2 (v2-patch2)",
-    Folder = "iwakewar-bfnfr",
-    Icon = "music",
-    Theme = "Rose",
-    Size = UDim2.fromOffset(760, 500),
-    ToggleKey = Enum.KeyCode.RightShift,
-    Topbar = { Height = 40, ButtonsType = "Default" },
-    OpenButton = { Enabled = true, Draggable = true, OnlyMobile = true, Scale = 1.1, CornerRadius = UDim.new(0, 6) },
+local Window = Rayfield:CreateWindow({
+    Name = "BrN Hub",
+    Icon = 0,
+    LoadingTitle = "BrN Hub",
+    LoadingSubtitle = "BFNFR Auto-Play",
+    Theme = "Default",
+    DisableRayfieldPrompts = false,
+    DisableBuildWarnings = false,
+    ConfigurationSaving = {
+        Enabled = false,
+        FolderName = "BrNHub",
+        FileName = "BFNFRConfig",
+    },
+    Discord = {
+        Enabled = false,
+        Invite = "GgshjzxxFS",
+        RememberJoins = true,
+    },
+    KeySystem = false,
 })
-GUI._selfUrl = "https://raw.githubusercontent.com/iww-dev/iwakewar-scripts/refs/heads/main/BFNFR%20Auto-Play.luau"
+
 local Tabs = {
-    Info = Window:Tab({ Title = "Info", Subtitle = "About the script", Icon = "sfsymbols:info.circle", Border = true }),
-    Main = Window:Tab({ Title = "Controls", Subtitle = "Auto-play settings", Icon = "sfsymbols:gamecontroller", Border = true }),
+    Info = Window:CreateTab("Info", 0),
+    Main = Window:CreateTab("Controls", 0),
 }
-pcall(function() Window:SelectTab(1) end)
--- mobile floating toggle restored (always visible, like Fluent epoch)
+
+-- mobile floating toggle
 if isPhone then
-  pcall(function() game:GetService("CoreGui").BFNFRtoggle:Destroy() end)
-  local sg = Instance.new("ScreenGui")
-  sg.Name = "BFNFRtoggle" sg.ResetOnSpawn = false
-  pcall(function() sg.Parent = game:GetService("CoreGui") end)
-  if sg.Parent == nil then sg.Parent = plr.PlayerGui end
-  local b = Instance.new("TextButton")
-  b.Size = UDim2.fromOffset(40, 40)
-  b.Position = UDim2.new(0.5, -20, 0.5, -260)
-  b.Text = "B" b.TextSize = 18
-  b.BackgroundColor3 = Color3.fromRGB(30, 32, 40) b.TextColor3 = Color3.new(1, 1, 1)
-  b.Parent = sg
-  local cc = Instance.new("UICorner") cc.CornerRadius = UDim.new(0, 8) cc.Parent = b
-  local glow = Instance.new("UIStroke")
-  glow.Thickness = 2 glow.Color = Color3.fromRGB(0, 220, 255) glow.Transparency = 0.2
-  glow.Parent = b
-  task.spawn(function()
-    local ts = game:GetService("TweenService")
-    while b.Parent do
-      pcall(function()
-        ts:Create(glow, TweenInfo.new(0.8), { Transparency = 0.7 }):Play()
-        task.wait(0.85)
-        ts:Create(glow, TweenInfo.new(0.8), { Transparency = 0.2 }):Play()
-        task.wait(0.85)
-      end)
-    end
-  end)
-  local drag, ds, sp, moved = false, nil, nil, 0
-  b.InputBegan:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
-      drag, ds, sp, moved = true, i.Position, b.Position, 0
-    end
-  end)
-  b.InputEnded:Connect(function() drag = false end)
-  UIS.InputChanged:Connect(function(i)
-    if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement) then
-      local d = i.Position - ds moved = d.Magnitude
-      b.Position = UDim2.new(sp.X.Scale, sp.X.Offset + d.X, sp.Y.Scale, sp.Y.Offset + d.Y)
-    end
-  end)
-  b.Activated:Connect(function()
-    if moved < 12 then
-      local g = GUI.GUI
-      if g then g.Enabled = not g.Enabled end
-    end
-  end)
+    pcall(function() game:GetService("CoreGui").BrNBFNFRtoggle:Destroy() end)
+    local sg = Instance.new("ScreenGui")
+    sg.Name = "BrNBFNFRtoggle"
+    sg.ResetOnSpawn = false
+    pcall(function() sg.Parent = game:GetService("CoreGui") end)
+    if sg.Parent == nil then sg.Parent = plr.PlayerGui end
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(40, 40)
+    b.Position = UDim2.new(0.5, -20, 0.5, -260)
+    b.Text = "B"
+    b.TextSize = 18
+    b.BackgroundColor3 = Color3.fromRGB(30, 32, 40)
+    b.TextColor3 = Color3.new(1, 1, 1)
+    b.Parent = sg
+    local cc = Instance.new("UICorner")
+    cc.CornerRadius = UDim.new(0, 8)
+    cc.Parent = b
+    local glow = Instance.new("UIStroke")
+    glow.Thickness = 2
+    glow.Color = Color3.fromRGB(0, 220, 255)
+    glow.Transparency = 0.2
+    glow.Parent = b
+    task.spawn(function()
+        local ts = game:GetService("TweenService")
+        while b.Parent do
+            pcall(function()
+                ts:Create(glow, TweenInfo.new(0.8), { Transparency = 0.7 }):Play()
+                task.wait(0.85)
+                ts:Create(glow, TweenInfo.new(0.8), { Transparency = 0.2 }):Play()
+                task.wait(0.85)
+            end)
+        end
+    end)
+    local drag, ds, sp, moved = false, nil, nil, 0
+    b.InputBegan:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+            drag, ds, sp, moved = true, i.Position, b.Position, 0
+        end
+    end)
+    b.InputEnded:Connect(function() drag = false end)
+    UIS.InputChanged:Connect(function(i)
+        if drag and (i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseMovement) then
+            local d = i.Position - ds
+            moved = d.Magnitude
+            b.Position = UDim2.new(sp.X.Scale, sp.X.Offset + d.X, sp.Y.Scale, sp.Y.Offset + d.Y)
+        end
+    end)
+    b.Activated:Connect(function()
+        if moved < 12 then
+            pcall(function()
+                VIM:SendKeyEvent(true, Enum.KeyCode.RightShift, false, game)
+                task.delay(0.05, function()
+                    pcall(function() VIM:SendKeyEvent(false, Enum.KeyCode.RightShift, false, game) end)
+                end)
+            end)
+        end
+    end)
 end
 
 -- engine state
 local enabled = false
 local antiAfk = true
 local mySide: number? = nil
--- 0 = авто (как назначила игра), 1 = P1, 2 = P2 (ручной override)
+-- 0 = auto (assigned by game), 1 = P1, 2 = P2 (manual override)
 local selectedSide = 0
 local speed = 1
 local dir = -1
@@ -127,6 +133,7 @@ local tracked = setmetatable({}, { __mode = "k" })
 local held = {}
 local lastJump = 0
 local hits = 0
+local uiUnloaded = false
 
 local noNotifications = false
 
@@ -134,7 +141,7 @@ local DEFAULT_KEYS = { "D", "F", "J", "K", "Left", "Down", "Up", "Right" }
 
 local PERFECT_CENTER = 11
 local SICK_CENTER = 31
--- Mix: доля Perfect случайная в диапазоне 56-64% (перебрасывается на каждую песню)
+-- Mix: random Perfect share in range 56-64% (rerolled every song)
 local MIX_PERFECT_MIN = 56
 local MIX_PERFECT_MAX = 64
 local perfectMode = "mix"
@@ -145,16 +152,12 @@ local function rollMixChance()
 end
 
 -- === Humanizer / Accuracy ===
--- Игра считает точность за ноту непрерывно от |off|: acc(off) ~= 1 - (off/130.5)^2
--- (проверено по живым Acc/AccWeight: 95.93% у FC-игрока => средний |off| ~27мс).
--- Поэтому целевой процент переводится в целевой |off|, а факт. точность
--- читается из атрибутов Acc/AccWeight и подправляет прицел по ходу песни.
 local HIT_WINDOW = 130.5
 local ACC_ALWAYS = 99.88
 local ACC_NEVER_MIN = 91.14
 local ACC_NEVER_MAX = 96.32
-local HUMAN_JITTER = 3.5        -- мс, разброс прицела на каждую ноту
-local accTarget: number? = nil  -- желаемая accuracy текущей песни, %
+local HUMAN_JITTER = 3.5
+local accTarget: number? = nil
 local aimTarget = PERFECT_CENTER
 local accBaseAcc, accBaseW = nil, nil
 local lastRunAcc: number? = nil
@@ -165,10 +168,15 @@ local function aimForAccuracy(pct: number): number
     return HIT_WINDOW * math.sqrt(math.max(0, 1 - a))
 end
 
+local function extractOption(v, fallback)
+    if type(v) == "table" then
+        return v[1] or fallback
+    end
+    return v or fallback
+end
+
 pcall(function() delfile("iwakewar_bfnfr_inputlead.txt") end)
 pcall(function() delfile("iwakewar_bfnfr_lead_v3.txt") end)
-
-local rateCache = setmetatable({}, { __mode = "k" })
 
 local function clampNum(v: number, a: number, b: number): number
     if v < a then return a elseif v > b then return b end
@@ -213,11 +221,6 @@ local function fetchSettings(): boolean
     return true
 end
 
--- Сторона берётся из данных самой игры: Players.LocalPlayer.File.CurrentPlayer —
--- это ObjectValue с именем "Player1"/"Player2" (слот Config той сцены, где ты стоишь),
--- и его .Value указывает на твоего Player. Игра сама использует это поле:
--- Player1 -> GetNotes1 -> KeySync1, Player2 -> GetNotes2 -> KeySync2.
--- Проверено вживую: Player1 всегда стоит на части P1, Player2 на P2.
 local function gameSide(): number?
     local file = plr:FindFirstChild("File")
     local cp = file and file:FindFirstChild("CurrentPlayer")
@@ -249,17 +252,14 @@ local function applyHumanizerMode()
     end
 end
 
--- фиксируем базу Acc/AccWeight на старте песни и выбираем цель по режиму
 local function beginHumanizer()
     accBaseAcc = plr:GetAttribute("Acc")
     accBaseW = plr:GetAttribute("AccWeight")
     lastRunAcc = nil
-    -- Mix: своя случайная доля Perfect на каждую песню (56-64%)
     if perfectMode == "mix" then rollMixChance() end
     applyHumanizerMode()
 end
 
--- Включаем msIndic/HitLatency сами: getsenv даёт настоящую _G.Settings игры.
 local function enableMsIndic(): boolean
     if type(getsenv) ~= "function" then return false end
     local main = plr.PlayerGui:FindFirstChild("Main")
@@ -285,7 +285,6 @@ end
 local function pickTarget(): number
     if accTarget then
         local t = aimTarget + (math.random() * 2 - 1) * HUMAN_JITTER
-        -- Never Perfect не должен выдавать Perfect даже с джиттером
         if perfectChance <= 0 then t = math.max(t, 19) end
         return clampNum(t, 0, 120)
     end
@@ -301,13 +300,12 @@ local function pickTarget(): number
     return SICK_CENTER
 end
 
--- сколько мс осталось ноте до линии (ровно то, чем игра считает оффсет)
 local function offsetMs(note: Instance): number
     return math.abs(note.Position.Y.Scale) / (11 * speed) * 2000
 end
 
-local TAP_HOLD_MIN = 0.0054  -- s, shortest human key press
-local TAP_HOLD_MAX = 0.0137  -- s, longest human key press
+local TAP_HOLD_MIN = 0.0054
+local TAP_HOLD_MAX = 0.0137
 
 local function randomHoldDuration(): number
     return TAP_HOLD_MIN + math.random() * (TAP_HOLD_MAX - TAP_HOLD_MIN)
@@ -376,15 +374,6 @@ local function startHold(lane: number, noteName: string, ks: Instance)
     end)
 end
 
--- Нажатие ноты с проверкой результата и добором.
--- Игра судит только попадания в окно ±130.5 мс (NoteInput: |v4| <= 0.06525,
--- v4 = |Y|/(11*NoteSpeed), off = 2000*v4). Успешное нажатие стирает ноту
--- (v3.Parent = nil; v3:Destroy()) и, для холда, кладёт Hold_<name> в Hold.Hitbox.
--- Вне окна игра только проигрывает Tap(): ноту можно нажать ещё раз.
---
--- Момент пресса: позиция ноты обновляется раз в кадр, поэтому оффсет меняется
--- шагами ~16мс. Ждём кадр, который окажется ближе всего к цели: если до цели
--- осталось меньше половины кадра — жмём сейчас, а не после перелёта.
 local function pressNote(lane: number, note: Instance, ar: Instance, ks: Instance, st: table)
     if st.fired then return end
     st.fired = true
@@ -398,14 +387,7 @@ local function pressNote(lane: number, note: Instance, ar: Instance, ks: Instanc
             local cur = offsetMs(note)
             if cur > 400 then return end
             if cur <= sweetSpot or (cur - sweetSpot) <= 1000 * dt * 0.5 then break end
-            -- offsetMs возвращает МОДУЛЬ расстояния: если нота между кадрами
-            -- перепрыгнула линию (просадка кадра / твин догнал время), cur после
-            -- цели снова РАСТЁТ, и ждать "пока cur <= sweetSpot" бессмысленно —
-            -- раньше цикл молча уходил в return, и нота проезжала в NM.
-            -- Поэтому: как только cur перестала убывать — жмём сразу (лучше
-            -- Sick/Good в окне, чем пропуск).
             if prev and cur > prev + 2 then
-                -- уже вне окна: пресс всё равно уйдёт в "M"-мисс, жать нет смысла
                 if cur > 130.5 then return end
                 break
             end
@@ -415,15 +397,11 @@ local function pressNote(lane: number, note: Instance, ar: Instance, ks: Instanc
             if not dt or dt <= 0 or dt > 0.2 then dt = 1 / 60 end
         end
 
-        -- пресс строго в цель. никакой адаптивной калибровки: игра судит ровно по той
-        -- позиции ноты, которую читаем мы, поэтому лид только вредил и уползал.
         local isHold = note:GetAttribute("HoldHead") == true
         local pressSeq = 0
         local function doPress()
             pressKey(lane)
             pressSeq = pressSeq + 1
-            -- обычное нажатие не отпускаем мгновенно: человек держит клавишу
-            -- 5.4-13.7 мс. Для холдов клавиша остаётся зажатой до конца Streak.
             if not isHold then
                 local seq = pressSeq
                 task.delay(randomHoldDuration(), function()
@@ -434,11 +412,6 @@ local function pressNote(lane: number, note: Instance, ar: Instance, ks: Instanc
             end
         end
 
-        -- Подтверждение попадания: единственный надёжный признак того, что игра
-        -- засчитала пресс — она уничтожает ноту (v3.Parent = nil; v3:Destroy()).
-        -- НЕЛЬЗЯ считать подтверждением наличие Hold_<name>: игра кладёт этот
-        -- фрейм в Notes ещё при создании ноты, и он висит там до попадания —
-        -- именно из-за этого провалившиеся прессы холдов вообще не добирались.
         local function verify(attempt: number)
             task.spawn(function()
                 local confirmed = false
@@ -460,9 +433,6 @@ local function pressNote(lane: number, note: Instance, ar: Instance, ks: Instanc
                     return
                 end
 
-                -- Не засчиталось. Сначала отпускаем клавишу: повторный keydown по уже
-                -- зажатой клавише игра просто не видит. Потом жмём ещё раз, но только
-                -- пока нота внутри окна (off <= 110), иначе повтор уйдёт в "M"-мисс.
                 releaseKey(lane)
                 local off = offsetMs(note)
                 if attempt < 2 and off <= 110 then
@@ -503,27 +473,39 @@ local function rerollTargets()
     end
 end
 
--- GUI elements
-local MainSection = Tabs.Main:Section({ Title = "Main Functions" })
+local function notify(title: string, content: string, duration: number)
+    if noNotifications then return end
+    Rayfield:Notify({
+        Title = title,
+        Content = content,
+        Duration = duration,
+        Image = 0,
+    })
+end
 
-local Status = Tabs.Main:Paragraph({
+-- GUI elements
+Tabs.Main:CreateSection("Main Functions")
+
+local Status = Tabs.Main:CreateParagraph({
     Title = "Status",
     Content = "Idle - waiting for a track...",
 })
-local Live = Tabs.Main:Paragraph({
+local Live = Tabs.Main:CreateParagraph({
     Title = "Live",
     Content = "state: OFF | side: - | speed: - | hits: 0",
 })
 
-local sideDrop = Tabs.Main:Dropdown({
-    Title = "My side",
-    Description = "Auto reads the side from the game (File.CurrentPlayer), the rest is an override",
-    Values = { "Auto (game)", "Left (P1)", "Right (P2)" },
-    Value = "Auto (game)",
+local sideDrop = Tabs.Main:CreateDropdown({
+    Name = "My side",
+    Options = { "Auto (game)", "Left (P1)", "Right (P2)" },
+    CurrentOption = { "Auto (game)" },
+    MultipleOptions = false,
+    Flag = "BrN_MySide",
     Callback = function(value)
-        if value == "Left (P1)" then
+        local chosen = extractOption(value, "Auto (game)")
+        if chosen == "Left (P1)" then
             selectedSide = 1
-        elseif value == "Right (P2)" then
+        elseif chosen == "Right (P2)" then
             selectedSide = 2
         else
             selectedSide = 0
@@ -537,45 +519,37 @@ local sideDrop = Tabs.Main:Dropdown({
     end,
 })
 
-local function notify(title: string, content: string, duration: number)
-    if noNotifications then return end
-    GUI:Notify({
-        Title = title,
-        Content = content,
-        Duration = duration,
-    })
-end
-
-local enabledTog = Tabs.Main:Toggle({
-    Title = "Auto-Play",
-    Description = "Toggle automatic key presses",
-    Default = false,
+local enabledTog = Tabs.Main:CreateToggle({
+    Name = "Auto-Play",
+    CurrentValue = false,
+    Flag = "BrN_AutoPlay",
     Callback = function(state)
         enabled = state
         if not enabled then
             resetRun()
         end
-        notify("BFNFR Auto-Play", enabled and "Auto-Play enabled" or "Auto-Play disabled", 2)
+        notify("BrN Hub", enabled and "Auto-Play enabled" or "Auto-Play disabled", 2)
     end,
 })
 
--- вкладки секций: одновременно видна только выбранная
-Tabs.Main:Section({ Title = "Humanizer" })
+Tabs.Main:CreateSection("Humanizer")
 
-local perfectDrop = Tabs.Main:Dropdown({
-    Title = "Perfect mode",
-    Description = "Never ~91-96% / Mix 56-64% / Always ~99.88%",
-    Values = {
+local perfectDrop = Tabs.Main:CreateDropdown({
+    Name = "Perfect mode",
+    Options = {
         "Never Perfect",
         "Mix (56-64% Perfect)",
         "Always Perfect",
     },
-    Value = "Mix (56-64% Perfect)",
+    CurrentOption = { "Mix (56-64% Perfect)" },
+    MultipleOptions = false,
+    Flag = "BrN_PerfectMode",
     Callback = function(value)
-        if value == "Never Perfect" then
+        local chosen = extractOption(value, "Mix (56-64% Perfect)")
+        if chosen == "Never Perfect" then
             perfectMode = "never"
             perfectChance = 0
-        elseif value == "Always Perfect" then
+        elseif chosen == "Always Perfect" then
             perfectMode = "always"
             perfectChance = 100
         else
@@ -587,60 +561,66 @@ local perfectDrop = Tabs.Main:Dropdown({
     end,
 })
 
-Tabs.Main:Section({ Title = "Misc" })
+Tabs.Main:CreateSection("Misc")
 
-local antiAfkTog = Tabs.Main:Toggle({
-    Title = "Anti-AFK",
-    Description = "Jump every 10s while in a track",
-    Default = true,
+local antiAfkTog = Tabs.Main:CreateToggle({
+    Name = "Anti-AFK",
+    CurrentValue = true,
+    Flag = "BrN_AntiAfk",
     Callback = function(state)
         antiAfk = state
     end,
 })
 
-local noNotifTog2 = Tabs.Main:Toggle({
-    Title = "Do not send notifications",
-    Description = "Hide all notifications",
-    Default = false,
+local noNotifTog2 = Tabs.Main:CreateToggle({
+    Name = "Do not send notifications",
+    CurrentValue = false,
+    Flag = "BrN_NoNotif",
     Callback = function(state)
         noNotifications = state
     end,
 })
 
-local togKey2 = Tabs.Main:Keybind({
-    Title = "Toggle keybind",
-    Description = "Quickly turn Auto-Play on/off",
-    Mode = "Toggle",
-    Default = "H",
+local togKey2 = Tabs.Main:CreateKeybind({
+    Name = "Toggle keybind",
+    CurrentKeybind = "H",
+    HoldToInteract = false,
+    Flag = "BrN_ToggleKey",
     Callback = function()
-        enabledTog:SetValue(not enabled)
+        enabled = not enabled
+        pcall(function() enabledTog:Set(enabled) end)
+        if not enabled then
+            resetRun()
+        end
+        notify("BrN Hub", enabled and "Auto-Play enabled" or "Auto-Play disabled", 2)
     end,
 })
 
-local bfnfrInfo = Tabs.Info:Paragraph({
-    Title = "BFNFR Auto-Play",
-    Content = "Premium auto player for Basically FNF: Remix\nby iwakewar team\n\n- Plays your lane with your own keybinds\n- Full Hit/Release animations (real key events)\n- Holds pressed and released correctly\n- Accuracy modes: Never ~91-96%, Mix 56-64%, Always ~99.88%\n- Side: auto from the game (File.CurrentPlayer) + manual override\n- msIndic auto-enabled, no timing drift\n- Anti-AFK built in\n\nPress RightShift to open / close the menu.",
+local bfnfrInfo = Tabs.Info:CreateParagraph({
+    Title = "BrN Hub - BFNFR Auto-Play",
+    Content = "Auto player for Basically FNF: Remix\nBrN Hub\n\n- Plays your lane with your own keybinds\n- Full Hit/Release animations (real key events)\n- Holds pressed and released correctly\n- Accuracy modes: Never ~91-96%, Mix 56-64%, Always ~99.88%\n- Side: auto from the game (File.CurrentPlayer) + manual override\n- msIndic auto-enabled, no timing drift\n- Anti-AFK built in\n\nPress RightShift to open / close the menu.",
 })
 
-local discordBtn = Tabs.Info:Button({
-    Title = "Our Discord Server",
-    Description = "Copy invite link to clipboard",
+local discordBtn = Tabs.Info:CreateButton({
+    Name = "Our Discord Server",
     Callback = function()
         local copied = copyToClipboard("https://discord.gg/GgshjzxxFS")
-        notify("BFNFR Auto-Play", copied and "Discord link copied" or "No clipboard API on this executor", 2)
+        notify("BrN Hub", copied and "Discord link copied" or "No clipboard API on this executor", 2)
     end,
 })
-
 
 -- live status refresh
 task.spawn(function()
     while true do
         task.wait(1)
-        if GUI.Unloaded then break end
+        if uiUnloaded then break end
         local inTrack = mf.Visible
         local state = enabled and (inTrack and "IN TRACK" or "ON - waiting for a track...") or "OFF"
         pcall(function()
-            Status:SetContent(state .. (inTrack and ("  |  side: P" .. (mySide or "-")) or ""))
+            Status:Set({
+                Title = "Status",
+                Content = state .. (inTrack and ("  |  side: P" .. (mySide or "-")) or ""),
+            })
         end)
         local stxt = enabled and "ON" or "OFF"
         local side = mySide and tostring(mySide) or "-"
@@ -660,14 +640,12 @@ task.spawn(function()
             counts.Bad = grab("Bad")
         end
 
-        -- включаем msIndic и ведём accuracy по реальным данным игры
         if enabled and inTrack then
             enableMsIndic()
             local a = plr:GetAttribute("Acc")
             local w = plr:GetAttribute("AccWeight")
             if a and w and accBaseAcc and accBaseW then
                 if w < accBaseW or a < accBaseAcc then
-                    -- песня сменилась / сервер сбросил аккумулятор
                     accBaseAcc, accBaseW = a, w
                     lastRunAcc = nil
                 else
@@ -698,12 +676,15 @@ task.spawn(function()
         end
 
         pcall(function()
-            Live:SetContent(string.format(
-                "state: %s  |  side: P%s  |  speed: %.2f"
-                    .. "  |  acc: %s  |  P %s / S %s / G %s / B %s  |  hits: %d",
-                stxt, side, speed, accStr,
-                counts.Perfect or "-", counts.Sick or "-", counts.Good or "-", counts.Bad or "-", hits
-            ))
+            Live:Set({
+                Title = "Live",
+                Content = string.format(
+                    "state: %s  |  side: P%s  |  speed: %.2f"
+                        .. "  |  acc: %s  |  P %s / S %s / G %s / B %s  |  hits: %d",
+                    stxt, side, speed, accStr,
+                    counts.Perfect or "-", counts.Sick or "-", counts.Good or "-", counts.Bad or "-", hits
+                ),
+            })
         end)
         if enabled and inTrack and tick() % 2 < 1 then
             print(string.format(
@@ -735,11 +716,10 @@ RunService.Heartbeat:Connect(function()
         mySide = resolved
         enableMsIndic()
         beginHumanizer()
-        notify("BFNFR Auto-Play", "Side: P" .. resolved
+        notify("BrN Hub", "Side: P" .. resolved
             .. (selectedSide == 0 and " (auto: File.CurrentPlayer)" or " (manual)")
             .. " / speed " .. speed, 3)
     elseif selectedSide == 0 then
-        -- новая игра может поменять стороны: если игра назначила другую — перезапуск
         local assigned = gameSide()
         if assigned and assigned ~= mySide then
             resetRun()
@@ -798,13 +778,9 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
-notify("BFNFR Auto-Play", "Loaded. Toggle with RightShift.", 4)
-pcall(function() Window:SetToggleKey(Enum.KeyCode.RightShift) end)
+notify("BrN Hub", "Loaded. Toggle with RightShift.", 4)
 
 -- live note scroll-rate measurement: derive the game's real NoteSpeed
--- (the server value always clamps to 0.8, which is wrong for most songs).
--- Game judges off = 2000*|Y|/(11*v12); a note is 2000ms from the line
--- when |Y| = 11*v12, so scroll rate r = 11*v12/2 scale/sec -> v12 = 2r/11.
 local speedMeas = nil
 RunService.Heartbeat:Connect(function()
     if not enabled or not mf.Visible or not mySide then
