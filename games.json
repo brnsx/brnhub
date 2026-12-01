@@ -123,5 +123,10 @@
     "Name": "Siren Head Legacy",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/sirenlegacy.lua",
     "Status": "Working"
+  },
+  "189707": {
+    "Name": "Natural Disaster Survival",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/naturaldisaster.lua",
+    "Status": "Working"
   }
 }
