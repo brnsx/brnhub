@@ -118,5 +118,10 @@
     "Name": "Hoodside",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/hoodside.lua",
     "Status": "Working"
+  },
+  "118734928855510": {
+    "Name": "Siren Head Legacy",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/sirenlegacy.lua",
+    "Status": "Working"
   }
 }
