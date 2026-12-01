@@ -113,5 +113,10 @@
     "Name": "99 Nights in the Forest",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/99nights.lua",
     "Status": "Working"
+  },
+  "121821824337864": {
+    "Name": "Hoodside",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/hoodside.lua",
+    "Status": "Working"
   }
 }
