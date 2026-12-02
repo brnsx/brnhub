@@ -128,5 +128,10 @@
     "Name": "Natural Disaster Survival",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/naturaldisaster.lua",
     "Status": "Working"
+  },
+  "100178831086674": {
+    "Name": "TimeBomb AnkleBreak",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/anklebomb.lua",
+    "Status": "Working"
   }
 }
