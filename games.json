@@ -133,5 +133,10 @@
     "Name": "TimeBomb AnkleBreak",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/anklebomb.lua",
     "Status": "Working"
+  },
+  "84192882401159": {
+    "Name": "Fist Fight Arena",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/fistfightarena.lua",
+    "Status": "Working"
   }
 }
