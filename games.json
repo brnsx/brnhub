@@ -163,5 +163,10 @@
     "Name": "Draw Me",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/drawme.lua",
     "Status": "Working"
+  },
+  "4580204640": {
+    "Name": "Survive The Killer",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/stk.lua",
+    "Status": "Working"
   }
 }
