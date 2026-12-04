@@ -158,5 +158,10 @@
     "Name": "Grow a Garden",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/growagarden.lua",
     "Status": "Working"
+  },
+  "80898524797320": {
+    "Name": "Draw Me",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/drawme.lua",
+    "Status": "Working"
   }
 }
