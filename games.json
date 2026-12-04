@@ -148,5 +148,10 @@
     "Name": "bLockerman's Minesweeper",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/mine.lua",
     "Status": "Working"
+  },
+  "8908228901": {
+    "Name": "SharkBite 2",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/sharkbite2.lua",
+    "Status": "Working"
   }
 }
