@@ -153,5 +153,10 @@
     "Name": "SharkBite 2",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/sharkbite2.lua",
     "Status": "Working"
+  },
+  "126884695634066": {
+    "Name": "Grow a Garden",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/growagarden.lua",
+    "Status": "Working"
   }
 }
