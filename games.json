@@ -143,5 +143,10 @@
     "Name": "Pinkie Promise [Horror]",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/pinkiepromise.lua",
     "Status": "Working"
+  },
+  "7871169780": {
+    "Name": "bLockerman's Minesweeper",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/mine.lua",
+    "Status": "Working"
   }
 }
