@@ -138,5 +138,10 @@
     "Name": "Fist Fight Arena",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/fistfightarena.lua",
     "Status": "Working"
+  },
+  "75815532269840": {
+    "Name": "Pinkie Promise [Horror]",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/pinkiepromise.lua",
+    "Status": "Working"
   }
 }
