@@ -188,5 +188,10 @@
     "Name": "The Battle Bricks",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/brick.lua",
     "Status": "Working"
+  },
+  "18199615050": {
+    "Name": "Demonology",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/demonology.lua",
+    "Status": "Working"
   }
 }
