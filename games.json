@@ -168,5 +168,10 @@
     "Name": "Survive The Killer",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/stk.lua",
     "Status": "Working"
+  },
+  "86479448397834": {
+    "Name": "Bake Or Die",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/bakeordie.lua",
+    "Status": "Working"
   }
 }
