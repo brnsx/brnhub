@@ -173,5 +173,10 @@
     "Name": "Bake Or Die",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/bakeordie.lua",
     "Status": "Working"
+  },
+  "3101667897": {
+    "Name": "Legends Of Speed",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/legendsofspeed.lua",
+    "Status": "Working"
   }
 }
