@@ -183,5 +183,10 @@
     "Name": "Raft 101 Survival",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/raft101.lua",
     "Status": "Working"
+  },
+  "10834586502": {
+    "Name": "The Battle Bricks",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/brick.lua",
+    "Status": "Working"
   }
 }
