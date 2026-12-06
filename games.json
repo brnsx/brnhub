@@ -198,5 +198,10 @@
     "Name": "Ninja Legends",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/ninjalegends.lua",
     "Status": "Working"
+  },
+  "127380660530951": {
+    "Name": "Surive Overnight in a Mega Store",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/supermarkets.lua",
+    "Status": "Working"
   }
 }
