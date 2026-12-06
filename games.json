@@ -193,5 +193,10 @@
     "Name": "Demonology",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/demonology.lua",
     "Status": "Working"
+  },
+  "3956818381": {
+    "Name": "Ninja Legends",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/ninjalegends.lua",
+    "Status": "Working"
   }
 }
