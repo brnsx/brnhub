@@ -228,5 +228,10 @@
     "Name": "Anime Dice",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/animedice.lua",
     "Status": "Working"
+  },
+  "137434708718714": {
+    "Name": "Akayuki",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/akayuki.lua",
+    "Status": "Working"
   }
 }
