@@ -213,5 +213,10 @@
     "Name": "Muscle Legends",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/musclelegends.lua",
     "Status": "Working"
+  },
+  "76558904092080": {
+    "Name": "The Forge",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/theforge.lua",
+    "Status": "Working"
   }
 }
