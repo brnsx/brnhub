@@ -218,5 +218,10 @@
     "Name": "The Forge",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/theforge.lua",
     "Status": "Working"
+  },
+  "78266264678775": {
+    "Name": "Anime Champions X",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/animechamps.lua",
+    "Status": "Working"
   }
 }
