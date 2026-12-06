@@ -203,5 +203,10 @@
     "Name": "Surive Overnight in a Mega Store",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/supermarkets.lua",
     "Status": "Working"
+  },
+  "90148635862803": {
+    "Name": "Surive The Apocalypse",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/surviveapoca.lua",
+    "Status": "Working"
   }
 }
