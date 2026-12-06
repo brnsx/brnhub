@@ -223,5 +223,10 @@
     "Name": "Anime Champions X",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/animechamps.lua",
     "Status": "Working"
+  },
+  "113290951185459": {
+    "Name": "Anime Dice",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/animedice.lua",
+    "Status": "Working"
   }
 }
