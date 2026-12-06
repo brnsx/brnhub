@@ -208,5 +208,10 @@
     "Name": "Surive The Apocalypse",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/surviveapoca.lua",
     "Status": "Working"
+  },
+  "3623096087": {
+    "Name": "Muscle Legends",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/musclelegends.lua",
+    "Status": "Working"
   }
 }
