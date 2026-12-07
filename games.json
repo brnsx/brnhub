@@ -233,5 +233,10 @@
     "Name": "Akayuki",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/akayuki.lua",
     "Status": "Working"
+  },
+  "134954408729617": {
+    "Name": "Basketball Duels",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/basketballduels.lua",
+    "Status": "Working"
   }
 }
