@@ -243,5 +243,10 @@
     "Name": "Hypershot",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/hypershot.lua",
     "Status": "Working"
+  },
+  "8839087061": {
+    "Name": "Fight In A Town",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/fightinatown.lua",
+    "Status": "Working"
   }
 }
