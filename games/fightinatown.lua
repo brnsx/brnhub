@@ -1,4 +1,4 @@
-local VERSION = "1.3.0"
+local VERSION = "1.5.0"
 
 local G = getgenv()
 local TOKEN = {}
@@ -55,6 +55,7 @@ local CFG_FILE = "brn_fightinatown.json"
 local cfg = {
 	dodge = false, dodgeM1 = true, dodgeHeavy = true, dodgeGrab = true,
 	dodgeDir = "Smart", dodgeRange = 12, dodgeOffset = 0, facingOnly = true,
+	antiGrabCounter = true, weavePunish = true, fastPunish = true,
 	punish = false, punishMove = "Heavy",
 	dashPunish = false, dashMove = "M1", dashRange = 8,
 	autoFists = false,
@@ -63,6 +64,8 @@ local cfg = {
 	wallNoLoss = false, wallInf = false,
 	noCooldowns = false, noLandLock = false, longSlide = false, noFallRagdoll = false,
 	esp = false, espInfo = true, espMax = 300,
+	autoGrab = false, grabRange = 5,
+	vaultEsp = false, vaultAuto = false,
 }
 pcall(function()
 	if isfile and isfile(CFG_FILE) then
@@ -133,7 +136,7 @@ local function note(msg)
 	if #S.diag > 80 then table.remove(S.diag, 1) end
 end
 
-local function threatened(id, mv)
+local function threatened(id, mv, ignoreFacing)
 	local me, p = myRoot(), posOf(id)
 	if not me or not p then return false, "no pos" end
 	if math.abs(p.Y - me.Position.Y) > 6 then return false, "height" end
@@ -143,7 +146,7 @@ local function threatened(id, mv)
 	if l then reach += (l.speed or 0) * (l.time or 0) end
 	local dist = distTo(id)
 	if dist > math.min(reach, cfg.dodgeRange) then return false, string.format("far %.1f>%.1f", dist, math.min(reach, cfg.dodgeRange)) end
-	if cfg.facingOnly and not facingMe(id, 0.25) then return false, "not facing" end
+	if cfg.facingOnly and not ignoreFacing and not facingMe(id, 0.25) then return false, "not facing" end
 	return true
 end
 
@@ -226,7 +229,8 @@ local function attack(id, move)
 	if not Combat.canAct() or protected(id) then return false end
 	local kind = move == "Heavy" and 2 or 1
 	local wait = state().ready or 0
-	if wait > (C.Buffer or 0.22) then return false end
+	local maxBuf = cfg.fastPunish and ((C.Buffer or 0.22) * 1.35) or (C.Buffer or 0.22)
+	if wait > maxBuf then return false end
 	faceTarget, faceUntil = id, os.clock() + math.max(wait, 0) + 0.65
 	local me, p = myRoot(), posOf(id)
 	if me and p then me.CFrame = CFrame.lookAt(me.Position, Vector3.new(p.X, me.Position.Y, p.Z)) end
@@ -237,6 +241,7 @@ local gen = {}
 local function bump(id) gen[id] = (gen[id] or 0) + 1 return gen[id] end
 
 local recent = {}
+local recentWeavedAt = {}
 local function dup(key)
 	local now = os.clock()
 	local last = recent[key]
@@ -244,7 +249,7 @@ local function dup(key)
 	return last and now - last < 0.05
 end
 
-local function scheduleDodges(id, starts, mv)
+local function scheduleDodges(id, starts, mv, ignoreFacing)
 	local g = gen[id]
 	local rtt = ping()
 	local lead = WEAVE_IFRAMES * 0.5 + rtt + cfg.dodgeOffset / 1000
@@ -254,7 +259,7 @@ local function scheduleDodges(id, starts, mv)
 		local function go()
 			if not alive() or not cfg.dodge then return end
 			if gen[id] ~= g then note(id .. " skip: attacker cancelled") return end
-			local ok, why = threatened(id, mv)
+			local ok, why = threatened(id, mv, ignoreFacing)
 			if not ok then note(id .. " skip at fire: " .. why) return end
 			local cd = state().weaveReady or 0
 			if cd > 0 then
@@ -284,12 +289,18 @@ local function onSwung(d)
 	if (kind == "M1" and not cfg.dodgeM1) or (kind == "Heavy" and not cfg.dodgeHeavy) then return end
 	local style = styleOf(d.entity)
 	local mv = Styles.moveOf(style, kind, d.index)
-	local ok, why = threatened(d.entity, mv)
+	local justWeaved = cfg.antiGrabCounter and (os.clock() - (recentWeavedAt[d.entity] or -math.huge)) <= 1.25
+	local ignoreFacing = justWeaved and kind == "Heavy"
+	local ok, why = threatened(d.entity, mv, ignoreFacing)
 	if distTo(d.entity) < 14 then note(d.entity .. " swung " .. kind .. d.index .. (ok and "" or (" skip: " .. why))) end
 	if not ok then return end
 	if dup(tostring(d.entity) .. kind .. tostring(d.index)) then return end
 	bump(d.entity)
-	scheduleDodges(d.entity, windowStarts(style, kind, d.index), mv)
+	local starts = windowStarts(style, kind, d.index)
+	if cfg.fastPunish and kind == "Heavy" then
+		table.insert(starts, 0.05)
+	end
+	scheduleDodges(d.entity, starts, mv, ignoreFacing)
 end
 
 local function onGrab(d)
@@ -298,11 +309,12 @@ local function onGrab(d)
 	if not me or d.id == me then return end
 	local dive = d.kind == 2 and C.Grab.Dive
 	local mv = { lunge = dive and { speed = dive.Speed, time = dive.Slide } or { speed = C.Grab.Lunge.Speed, time = C.Grab.Lunge.Time } }
-	if not threatened(d.id, mv) then return end
+	local ignoreFacing = cfg.antiGrabCounter and (os.clock() - (recentWeavedAt[d.id] or -math.huge)) <= 1.25
+	if not threatened(d.id, mv, ignoreFacing) then return end
 	if dup("grab" .. tostring(d.id)) then return end
 	bump(d.id)
 	local w = dive and dive.Window or C.Grab.Window
-	scheduleDodges(d.id, { w and w[1] or 0.2 }, mv)
+	scheduleDodges(d.id, { 0.03, w and w[1] or 0.2 }, mv, ignoreFacing)
 end
 
 local function myStart(move)
@@ -372,15 +384,14 @@ applyWall()
 applyMoves()
 
 local function hitReach()
-	return REACH + 1.2
+	return REACH + 1.2 + (cfg.fastPunish and 0.6 or 0)
 end
 
 local function onWeaved(d)
 	bump(d.entity)
-	if not cfg.dashPunish then return end
+	recentWeavedAt[d.entity] = os.clock()
 	local me = myId()
 	if not me or d.entity == me then return end
-	if distTo(d.entity) > cfg.dashRange then return end
 	local m = modelOf(d.entity)
 	local hrp = m and m:FindFirstChild("HumanoidRootPart")
 	local p0 = posOf(d.entity)
@@ -388,16 +399,46 @@ local function onWeaved(d)
 	local cf = hrp.CFrame
 	local dir = d.way == 1 and -cf.RightVector or d.way == 2 and cf.RightVector or -cf.LookVector
 	local land = p0 + Vector3.new(dir.X, 0, dir.Z).Unit * (C.Weave.Speed * C.Weave.Dash)
-	local at = WEAVE_IFRAMES + 0.03 - myStart(cfg.dashMove) - ping() * 0.5
+	local move = cfg.weavePunish and cfg.dashMove or cfg.punishMove
+	local speedFactor = cfg.fastPunish and 0.75 or 1
+	local at = math.max(0, (WEAVE_IFRAMES + 0.02 - myStart(move) - ping() * 0.5) * speedFactor)
+
+	if cfg.antiGrabCounter and cfg.dodge and cfg.dodgeGrab and distTo(d.entity) <= math.min(cfg.dodgeRange, REACH + 8) then
+		local grabDive = C.Grab and C.Grab.Dive
+		local grabMv = { lunge = grabDive and { speed = grabDive.Speed, time = grabDive.Slide } or { speed = C.Grab.Lunge.Speed, time = C.Grab.Lunge.Time } }
+		local gw = grabDive and grabDive.Window or (C.Grab and C.Grab.Window)
+		scheduleDodges(d.entity, { 0.06, (gw and gw[1]) or 0.2 }, grabMv, true)
+	end
+
+	if not (cfg.dashPunish or cfg.weavePunish) then return end
+	local maxRange = cfg.weavePunish and math.max(cfg.dashRange, REACH + 5) or cfg.dashRange
+	if distTo(d.entity) > maxRange then return end
+
 	local function go()
-		if not alive() or not cfg.dashPunish then return end
+		if not alive() or not (cfg.dashPunish or cfg.weavePunish) then return end
 		local mr = myRoot()
 		if not mr then return end
 		local flat = Vector3.new(land.X, mr.Position.Y, land.Z)
-		if (flat - mr.Position).Magnitude > hitReach() or distTo(d.entity) > hitReach() + 0.5 then return end
-		attack(d.entity, cfg.dashMove)
+		local extra = cfg.weavePunish and 1.2 or 0.5
+		if (flat - mr.Position).Magnitude > hitReach() + extra and distTo(d.entity) > hitReach() + extra then return end
+		attack(d.entity, move)
 	end
 	if at <= 0 then go() else task.delay(at, go) end
+end
+
+local GRAB = C.Grab or {}
+local lastGrab = -math.huge
+local function grabReady()
+	return Combat.grab ~= nil and os.clock() - lastGrab >= (GRAB.Every or 30)
+end
+local function tryGrab(id)
+	if not Combat.canAct() or protected(id) or not select(2, pcall(Combat.ready)) then return false end
+	local me, p = myRoot(), posOf(id)
+	if me and p then me.CFrame = CFrame.lookAt(me.Position, Vector3.new(p.X, me.Position.Y, p.Z)) end
+	pcall(Combat.grab)
+	if Combat.canAct() and select(2, pcall(Combat.ready)) then return false end
+	lastGrab = os.clock()
+	return true
 end
 
 local function onHit(d)
@@ -406,15 +447,40 @@ local function onHit(d)
 	if d.target == me then note(tostring(d.attacker) .. (bit32.band(d.flags or 0, 4) ~= 0 and " >>> PERFECT DODGE" or (" HIT YOU dmg " .. tostring(d.damage)))) end
 	if bit32.band(d.flags or 0, 4) ~= 0 then
 		bump(d.attacker)
-		if cfg.punish and d.target == me and d.attacker ~= me then
-			local deadline = os.clock() + SLIP_STUN - myStart(cfg.punishMove) - ping() * 0.5
+		if (cfg.punish or cfg.autoGrab) and d.target == me and d.attacker ~= me then
+			local t0 = os.clock() - ping() * 0.5
+			local grabBy = t0 + SLIP_STUN - ((GRAB.Window and GRAB.Window[1]) or 0.25)
+			local hitBy = t0 + SLIP_STUN - myStart(cfg.punishMove)
 			task.spawn(function()
-				while alive() and cfg.punish and os.clock() < deadline do
-					if distTo(d.attacker) <= hitReach() and attack(d.attacker, cfg.punishMove) then return end
-					task.wait(0.03)
+				while alive() and os.clock() < math.max(grabBy, hitBy) do
+					local dist = distTo(d.attacker)
+					if cfg.autoGrab and grabReady() and os.clock() < grabBy and dist <= cfg.grabRange then
+						if tryGrab(d.attacker) then note("grab punish") return end
+					elseif cfg.punish and os.clock() < hitBy and dist <= hitReach() and attack(d.attacker, cfg.punishMove) then
+						return
+					end
+					task.wait(cfg.fastPunish and 0.015 or 0.03)
 				end
 			end)
 		end
+	end
+end
+
+local VC = Config.Vault
+local paperTags, paperSent, vaultTried, keypad = {}, {}, "", nil
+local function vaultCode()
+	local c = LP:GetAttribute("VaultCode")
+	return type(c) == "string" and c or ""
+end
+local function havePaper(n)
+	local bits = LP:GetAttribute("VaultPapers")
+	return type(bits) == "number" and bit32.band(bits, bit32.lshift(1, n - 1)) ~= 0
+end
+local function findKeypad()
+	if keypad and keypad.Parent then return keypad end
+	local map = workspace:FindFirstChild("Map")
+	for _, d in ipairs(map and map:GetDescendants() or {}) do
+		if d.Name == VC.Keypad.Model and d:IsA("Model") then keypad = d return d end
 	end
 end
 
@@ -485,6 +551,65 @@ task.spawn(function()
 		end
 		for plr in pairs(espItems) do if plr.Parent ~= Players then clearEsp(plr) end end
 		task.wait(0.2)
+	end
+end)
+
+task.spawn(function()
+	while alive() and VC and VC.Enabled ~= false do
+		task.wait(0.25)
+		local mr = myRoot()
+		local folder = workspace:FindFirstChild(VC.Papers.Store .. "Papers") or workspace:FindFirstChild("VaultPapers")
+		local seen = {}
+		for _, part in ipairs(folder and folder:GetChildren() or {}) do
+			local n = part:GetAttribute("Paper")
+			if type(n) == "number" and part:IsA("BasePart") then
+				seen[part] = true
+				local got = havePaper(n)
+				local dist = mr and (part.Position - mr.Position).Magnitude or math.huge
+				local tag = paperTags[part]
+				if cfg.vaultEsp then
+					if not tag then
+						tag = Instance.new("BillboardGui")
+						tag.Size = UDim2.fromOffset(160, 30)
+						tag.StudsOffset = Vector3.new(0, 2, 0)
+						tag.AlwaysOnTop = true
+						tag.Adornee = part
+						local t = Instance.new("TextLabel")
+						t.Name = "T"
+						t.BackgroundTransparency = 1
+						t.Size = UDim2.fromScale(1, 1)
+						t.Font = Enum.Font.GothamBold
+						t.TextSize = 14
+						t.TextStrokeTransparency = 0.3
+						t.Parent = tag
+						tag.Parent = espRoot
+						paperTags[part] = tag
+					end
+					tag.T.Text = string.format("CODE PAPER %d  %dm%s", n, math.floor(dist), got and "  (have)" or "")
+					tag.T.TextColor3 = got and Color3.fromRGB(150, 150, 150) or Color3.fromRGB(255, 220, 90)
+				elseif tag then
+					tag:Destroy()
+					paperTags[part] = nil
+				end
+				if cfg.vaultAuto and not got and dist <= VC.Papers.Reach - 1 and os.clock() - (paperSent[n] or 0) > 2 then
+					paperSent[n] = os.clock()
+					pcall(function() Packets.VaultPaper:send({ paper = n }) end)
+					note("vault paper " .. n)
+				end
+			end
+		end
+		for part, tag in pairs(paperTags) do if not seen[part] then tag:Destroy() paperTags[part] = nil end end
+		local code = vaultCode()
+		if cfg.vaultAuto and #code == VC.Digits and not code:find("_", 1, true) and code ~= vaultTried and mr then
+			local kp = findKeypad()
+			if kp and (kp:GetPivot().Position - mr.Position).Magnitude <= VC.Keypad.Reach - 0.5 then
+				vaultTried = code
+				task.spawn(function()
+					local ok, a, b = pcall(function() return Packets.VaultTry:call({ code = code }) end)
+					note("vault try " .. code .. " -> " .. tostring(ok) .. " " .. tostring(a) .. " " .. tostring(b))
+				end)
+			end
+		end
 	end
 end)
 
@@ -633,6 +758,9 @@ addToggle(CombatTab, "Only If Attacker Faces Me", "facingOnly")
 addDropdown(CombatTab, "Dodge Direction", "dodgeDir", { "Smart", "Left", "Right", "Back" })
 addSlider(CombatTab, "Dodge Range (studs)", "dodgeRange", 6, 20, 1)
 addSlider(CombatTab, "Timing Offset (ms, + = earlier)", "dodgeOffset", -150, 150, 5)
+addToggle(CombatTab, "Anti-Grab / Heavy After Weave", "antiGrabCounter")
+addToggle(CombatTab, "Punish Enemy Weave / Slip", "weavePunish")
+addToggle(CombatTab, "Faster Punish Timing", "fastPunish")
 
 addSectionHeader(CombatTab, "Punish")
 addToggle(CombatTab, "Auto Punish After Perfect Dodge", "punish")
@@ -642,6 +770,11 @@ addDropdown(CombatTab, "Dash Punish Attack", "dashMove", { "M1", "Heavy" })
 addSlider(CombatTab, "Dash Punish Range (studs)", "dashRange", 5, 14, 1)
 addToggle(CombatTab, "Keep Fists Out", "autoFists")
 makeLabel(CombatTab, "Fists must be out (key 1). Perfect dodge stuns the attacker for " .. SLIP_STUN .. "s.")
+
+addSectionHeader(CombatTab, "Auto Grab")
+addToggle(CombatTab, "Auto Grab After Perfect Dodge", "autoGrab")
+addSlider(CombatTab, "Grab Range (studs)", "grabRange", 3, 7, 0.5)
+makeLabel(CombatTab, "Grab goes first after a perfect dodge. Auto Punish hits instead while grab is on its 30s cooldown or the attacker is out of grab range.")
 
 addSectionHeader(CombatTab, "Hitbox")
 addToggle(CombatTab, "Hitbox Extender", "hitbox", function() applyHitbox() end)
@@ -670,6 +803,11 @@ addToggle(VisualsTab, "Player ESP", "esp")
 addToggle(VisualsTab, "Show Name / HP / Distance / Style", "espInfo")
 addSlider(VisualsTab, "Max Distance", "espMax", 50, 1000, 10)
 makeLabel(VisualsTab, "Color transitions from green to red based on health.")
+
+addSectionHeader(VisualsTab, "Vault Code")
+addToggle(VisualsTab, "Show Code Papers", "vaultEsp")
+addToggle(VisualsTab, "Auto Take Papers + Enter Code", "vaultAuto")
+makeLabel(VisualsTab, "Each paper gives one digit. Walk near papers, then near the bunker keypad.")
 
 -- Misc Tab
 local MiscTab = Window:CreateTab("Misc", nil)
