@@ -1,169 +1,195 @@
 -- BrN Hub | Zombie Castle Defense (Rayfield UI)
-local selfSource, transferredSettings = ...
-if not game:IsLoaded() then game.Loaded:Wait() end
-
-local Players = game:GetService("Players")
-local RS = game:GetService("ReplicatedStorage")
-local UIS = game:GetService("UserInputService")
-local Run = game:GetService("RunService")
-local Tags = game:GetService("CollectionService")
-local Http = game:GetService("HttpService")
-
-local me = Players.LocalPlayer
-while not me do Players:GetPropertyChangedSignal("LocalPlayer"):Wait(); me = Players.LocalPlayer end
-local pg = me:WaitForChild("PlayerGui")
-
-local ID = "BrNHub_ZCD_v2"
-local env = (getgenv and getgenv()) or _G
-if type(env[ID]) == "function" then pcall(env[ID]) end
-
-local alive = true
-local connections = {}
-local function connect(signal, fn)
-	local c = signal:Connect(fn)
-	table.insert(connections, c)
-	return c
+local _, incomingSettings = ...
+if not game:IsLoaded() then
+	game.Loaded:Wait()
 end
 
-local config = {
-	speed = 32, flySpeed = 55, height = 22,
-	world = "Welt1", level = 1, difficulty = "Normal",
-	cycle = "Next stage", finish = "Return to lobby", lobbyPoint = nil
-}
-local enabled = {}
-local uiReady = false
-local pendingWorld, pendingLevel = nil, nil
-local configFile = "brn_zcd_v2_settings.json"
+local cloneref = cloneref or function(o) return o end
+local setthreadidentity = setthreadidentity or (syn and syn.set_thread_identity) or function() end
 
-local function applySettings(raw, restoreToggles)
-	local ok, d = pcall(Http.JSONDecode, Http, raw)
-	if not ok or type(d) ~= "table" then return false end
-	for k, v in pairs(d.config or {}) do
-		if (config[k] ~= nil and type(v) == type(config[k])) or (k == "lobbyPoint" and type(v) == "table") then
-			config[k] = v
+local PlrSvc = cloneref(game:GetService("Players"))
+local RepSvc = cloneref(game:GetService("ReplicatedStorage"))
+local InputSvc = cloneref(game:GetService("UserInputService"))
+local RunLoop = cloneref(game:GetService("RunService"))
+local TagSvc = cloneref(game:GetService("CollectionService"))
+local HttpSvc = cloneref(game:GetService("HttpService"))
+local Wk = cloneref(game:GetService("Workspace"))
+
+local Me = PlrSvc.LocalPlayer
+while not Me do
+	PlrSvc:GetPropertyChangedSignal("LocalPlayer"):Wait()
+	Me = PlrSvc.LocalPlayer
+end
+local GuiRoot = Me:WaitForChild("PlayerGui")
+
+local HubCleanupKey = "BrNHub_ZCD_Cleanup_v2"
+local GlobalEnv = (getgenv and getgenv()) or _G
+if type(GlobalEnv[HubCleanupKey]) == "function" then
+	pcall(GlobalEnv[HubCleanupKey])
+end
+
+local HubActive = true
+local BoundConns = {}
+local function bindConn(signal, fn)
+	local conn = signal:Connect(fn)
+	table.insert(BoundConns, conn)
+	return conn
+end
+
+local Cfg = {
+	speed = 32,
+	flySpeed = 55,
+	height = 22,
+	world = "Welt1",
+	level = 1,
+	difficulty = "Normal",
+	cycle = "Next stage",
+	finish = "Return to lobby",
+	lobbyPoint = nil,
+}
+local TogglesState = {}
+local GuiInitialized = false
+local queuedWorld, queuedLevel = nil, nil
+local SettingsPath = "brn_zcd_v2_settings.json"
+
+local function loadConfigBlob(rawJson, includeToggles)
+	local ok, decoded = pcall(HttpSvc.JSONDecode, HttpSvc, rawJson)
+	if not ok or type(decoded) ~= "table" then return false end
+	for k, v in pairs(decoded.config or {}) do
+		if (Cfg[k] ~= nil and type(v) == type(Cfg[k])) or (k == "lobbyPoint" and type(v) == "table") then
+			Cfg[k] = v
 		end
 	end
-	if restoreToggles and type(d.enabled) == "table" and d.enabled.autoExecute == true then
-		for k, v in pairs(d.enabled) do
-			if type(v) == "boolean" then enabled[k] = v end
+	if includeToggles and type(decoded.enabled) == "table" and decoded.enabled.autoExecute == true then
+		for k, v in pairs(decoded.enabled) do
+			if type(v) == "boolean" then TogglesState[k] = v end
 		end
 	end
 	return true
 end
 
-local continued = type(transferredSettings) == "string" and applySettings(transferredSettings, true) and enabled.autoExecute == true
-local restored = continued
-if not continued then
-	table.clear(enabled)
+local resumedRun = type(incomingSettings) == "string" and loadConfigBlob(incomingSettings, true) and TogglesState.autoExecute == true
+if not resumedRun then
+	table.clear(TogglesState)
 	if readfile and isfile then
 		pcall(function()
-			if isfile(configFile) then restored = applySettings(readfile(configFile), false) end
+			if isfile(SettingsPath) then loadConfigBlob(readfile(SettingsPath), false) end
 		end)
 	end
 end
 
-local function snapshot()
-	return Http:JSONEncode({ config = config, enabled = enabled })
+local function encodeConfigBlob()
+	return HttpSvc:JSONEncode({ config = Cfg, enabled = TogglesState })
 end
 
-local function save()
-	if uiReady and writefile then
-		pcall(function() writefile(configFile, snapshot()) end)
+local function persistConfig()
+	if GuiInitialized and writefile then
+		pcall(function() writefile(SettingsPath, encodeConfigBlob()) end)
 	end
 end
 
-local queueTeleport = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
-local queued = false
-local autoExecLabel
-local function setLabelText(lbl, text)
-	if not lbl then return end
+local queueTpFn = queue_on_teleport or queueonteleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
+local tpQueued = false
+local autoExecLbl
+
+local function writeLabel(lblObj, text)
+	if not lblObj then return end
 	pcall(function()
-		if lbl.Set then lbl:Set(text)
-		elseif lbl.set then lbl.set(text) end
+		if lblObj.Set then lblObj:Set(text)
+		elseif lblObj.set then lblObj:set(text) end
 	end)
 end
 
-local function queueStatus(message)
-	setLabelText(autoExecLabel, message)
+local function setAutoExecStatus(msg)
+	writeLabel(autoExecLbl, msg)
 end
 
-local function queueNextServer()
-	if not alive or not uiReady or enabled.autoExecute ~= true or queued then return end
-	if type(queueTeleport) ~= "function" then
-		queueStatus("Auto execute unavailable: executor has no teleport queue")
+local function enqueueNextServer()
+	if not HubActive or not GuiInitialized or TogglesState.autoExecute ~= true or tpQueued then return end
+	if type(queueTpFn) ~= "function" then
+		setAutoExecStatus("Auto execute unavailable: executor has no teleport queue")
 		return
 	end
 	local ok, err = pcall(function()
-		local payload = 'local settings=' .. string.format("%q", snapshot()) .. '\ngetgenv().BrNZCDTransferredSettings=settings\nloadstring(game:HttpGet("https://hub.brenodev.qzz.io/keysystem.txt"))()'
-		local result = queueTeleport(payload)
-		if result == false then error("Teleport queue rejected payload") end
+		local code = "local settings=" .. string.format("%q", encodeConfigBlob()) .. '\ngetgenv().BrNZCDTransferredSettings=settings\nloadstring(game:HttpGet("https://hub.brenodev.qzz.io/keysystem.txt"))()'
+		local res = queueTpFn(code)
+		if res == false then error("Teleport queue rejected payload") end
 	end)
-	queued = ok
-	queueStatus(ok and "Auto execute queued | settings included" or "Auto execute failed: " .. tostring(err))
+	tpQueued = ok
+	setAutoExecStatus(ok and "Auto execute queued | settings included" or "Auto execute failed: " .. tostring(err))
 end
 
-if (transferredSettings == nil or transferredSettings == "") and type(env.BrNZCDTransferredSettings) == "string" then
-	transferredSettings = env.BrNZCDTransferredSettings
-	env.BrNZCDTransferredSettings = nil
-	continued = applySettings(transferredSettings, true) and enabled.autoExecute == true
-	restored = continued
+if (incomingSettings == nil or incomingSettings == "") and type(GlobalEnv.BrNZCDTransferredSettings) == "string" then
+	incomingSettings = GlobalEnv.BrNZCDTransferredSettings
+	GlobalEnv.BrNZCDTransferredSettings = nil
+	resumedRun = loadConfigBlob(incomingSettings, true) and TogglesState.autoExecute == true
 end
 
-connect(me.OnTeleport, function(state)
-	local name = state.Name
-	if name == "Failed" then queued = false; return end
-	if name == "RequestedFromServer" or name == "Started" or name == "InProgress" then
-		save()
-		queueNextServer()
+bindConn(Me.OnTeleport, function(state)
+	local sName = state.Name
+	if sName == "Failed" then tpQueued = false; return end
+	if sName == "RequestedFromServer" or sName == "Started" or sName == "InProgress" then
+		persistConfig()
+		enqueueNextServer()
 	end
 end)
 
-local function remote(folder, name)
-	local root = RS:FindFirstChild("GameRemotes")
-	local f = root and root:FindFirstChild(folder)
-	return f and f:FindFirstChild(name)
+local function resolveGameRemote(folderName, remoteName)
+	local root = RepSvc:FindFirstChild("GameRemotes")
+	local sub = root and root:FindFirstChild(folderName)
+	return sub and sub:FindFirstChild(remoteName)
 end
 
-local menuState, endState = nil, nil
-local menuAt, menuRevision = 0, 0
-local waitingAction = nil
-local startAttempts = 0
-local lastVoteAt = 0
-local lobbyReadyAt = nil
-local menuMissingAt = nil
-local recoveryAt = 0
+local stageMenuData, roundEndData = nil, nil
+local menuUpdatedAt, menuRev = 0, 0
+local pendingAction = nil
+local startTries = 0
+local lastVoteTime = 0
+local lobbySettledAt = nil
+local menuAbsentAt = nil
+local lastRecoveryTime = 0
 
-local function menuVisible()
-	local menu = pg:FindFirstChild("PlayMenue")
-	return menu and menu:IsA("ScreenGui") and menu.Enabled == true
+local function isStageMenuOpen()
+	local m = GuiRoot:FindFirstChild("PlayMenue")
+	return m and m:IsA("ScreenGui") and m.Enabled == true
 end
 
-local lastAction, lastEntrance = 0, 0
-local voted = false
-local endAt = 0
-local lastSelectedWorld, lastSelectedLevel = nil, nil
+local lastActionTime, lastPadTime = 0, 0
+local voteSent = false
+local roundEndedAt = 0
+local cachedWorld, cachedLevel = nil, nil
 
-local function listen(folder, name, fn)
-	local immediate = remote(folder, name)
-	if immediate and immediate:IsA("RemoteEvent") then connect(immediate.OnClientEvent, fn); return end
+local function hookRemoteEvent(folderName, remoteName, cb)
+	local immediate = resolveGameRemote(folderName, remoteName)
+	if immediate and immediate:IsA("RemoteEvent") then
+		bindConn(immediate.OnClientEvent, cb)
+		return
+	end
 	task.spawn(function()
-		while alive do
-			local r = remote(folder, name)
-			if r and r:IsA("RemoteEvent") then connect(r.OnClientEvent, fn); return end
+		while HubActive do
+			local r = resolveGameRemote(folderName, remoteName)
+			if r and r:IsA("RemoteEvent") then
+				bindConn(r.OnClientEvent, cb)
+				return
+			end
 			task.wait(1)
 		end
 	end)
 end
 
-listen("PlayMenue", "Zustand", function(s)
-	local previous = menuState
-	menuState = type(s) == "table" and s or nil
-	menuRevision = menuRevision + 1
-	if not previous or not menuState or previous.Welt ~= menuState.Welt or previous.Level ~= menuState.Level or previous.Schwierigkeit ~= menuState.Schwierigkeit then
-		menuAt = os.clock()
-		startAttempts = 0
+hookRemoteEvent("PlayMenue", "Zustand", function(stateTbl)
+	local prev = stageMenuData
+	stageMenuData = type(stateTbl) == "table" and stateTbl or nil
+	menuRev = menuRev + 1
+	if not prev or not stageMenuData or prev.Welt ~= stageMenuData.Welt or prev.Level ~= stageMenuData.Level or prev.Schwierigkeit ~= stageMenuData.Schwierigkeit then
+		menuUpdatedAt = os.clock()
+		startTries = 0
 	end
-	if not menuState then waitingAction = nil; lobbyReadyAt = nil; startAttempts = 0 end
+	if not stageMenuData then
+		pendingAction = nil
+		lobbySettledAt = nil
+		startTries = 0
+	end
 end)
 
 -- Rayfield UI Setup
@@ -181,1179 +207,1347 @@ local Window = Rayfield:CreateWindow({
 	ConfigurationSaving = {
 		Enabled = false,
 		FolderName = "BrNHub",
-		FileName = "ZCD"
+		FileName = "ZCD",
 	},
 	Discord = {
 		Enabled = true,
 		Invite = "q7sQ33AHH2",
-		RememberJoins = true
+		RememberJoins = true,
 	},
-	KeySystem = false
+	KeySystem = false,
 })
 
-local tabs = {}
-for _, name in ipairs({ "Combat", "Movement", "Lobby Loop", "Rounds", "Rewards", "Stats", "Misc" }) do
-	tabs[name] = Window:CreateTab(name, nil)
+local tabPages = {}
+for _, tName in ipairs({ "Lobby Loop", "Rounds", "Rewards", "Combat", "Movement", "Stats", "Misc" }) do
+	tabPages[tName] = Window:CreateTab(tName, nil)
 end
 
-local controls = {}
-local function addSec(page, title)
-	local t = tabs[page]
-	if t and t.CreateSection then pcall(function() t:CreateSection(title) end) end
+local toggleApis = {}
+local function makeSection(page, title)
+	local p = tabPages[page]
+	if p and p.CreateSection then pcall(function() p:CreateSection(title) end) end
 end
 
-local function toggle(page, key, name)
-	local initial = enabled[key] == true
-	enabled[key] = initial
-	local t = tabs[page]
-	local ok, api = pcall(function()
-		return t:CreateToggle({
-			Name = name,
-			CurrentValue = initial,
+local function makeToggle(page, key, title)
+	local initVal = TogglesState[key] == true
+	TogglesState[key] = initVal
+	local p = tabPages[page]
+	local ok, ctrl = pcall(function()
+		return p:CreateToggle({
+			Name = title,
+			CurrentValue = initVal,
 			Flag = "BrN_ZCD_" .. key,
 			Callback = function(v)
-				enabled[key] = v
-				save()
-			end
+				TogglesState[key] = v
+				persistConfig()
+			end,
 		})
 	end)
-	if ok and api then
-		controls[key] = {
-			Get = function() return enabled[key] == true end,
+	if ok and ctrl then
+		toggleApis[key] = {
+			Get = function() return TogglesState[key] == true end,
 			Set = function(val)
-				enabled[key] = val == true
-				pcall(function() if api.Set then api:Set(val == true) end end)
-			end
+				TogglesState[key] = val == true
+				pcall(function() if ctrl.Set then ctrl:Set(val == true) end end)
+			end,
 		}
-		if controls[key]:Get() ~= initial then controls[key]:Set(initial) end
+		if toggleApis[key]:Get() ~= initVal then toggleApis[key]:Set(initVal) end
 	end
 end
 
-local function setToggle(key, v)
-	enabled[key] = v == true
-	if controls[key] then controls[key]:Set(v == true) end
-	save()
+local function forceToggle(key, val)
+	TogglesState[key] = val == true
+	if toggleApis[key] then toggleApis[key]:Set(val == true) end
+	persistConfig()
 end
 
-local function on(key) return uiReady and enabled[key] == true end
-local function active(key)
-	return on(key) or (on("loop") and (key == "farm" or key == "shoot" or key == "equip" or key == "gong"))
-		or (on("farm") and (key == "shoot" or key == "equip"))
+local function isOn(key)
+	return GuiInitialized and TogglesState[key] == true
 end
 
-local function slider(page, key, name, min, max)
-	local t = tabs[page]
+local function isActive(key)
+	return isOn(key)
+		or (isOn("loop") and (key == "farm" or key == "shoot" or key == "equip" or key == "gong"))
+		or (isOn("farm") and (key == "shoot" or key == "equip"))
+end
+
+local function makeSlider(page, key, title, minVal, maxVal)
+	local p = tabPages[page]
 	pcall(function()
-		t:CreateSlider({
-			Name = name,
-			Range = { min, max },
+		p:CreateSlider({
+			Name = title,
+			Range = { minVal, maxVal },
 			Increment = 1,
 			Suffix = "",
-			CurrentValue = config[key],
+			CurrentValue = Cfg[key],
 			Flag = "BrN_ZCD_" .. key,
 			Callback = function(v)
-				config[key] = v
-				if key == "level" then pendingWorld, pendingLevel = nil, nil end
-				save()
-			end
+				Cfg[key] = v
+				if key == "level" then queuedWorld, queuedLevel = nil, nil end
+				persistConfig()
+			end,
 		})
 	end)
 end
 
-local function drop(page, key, name, options)
-	local t = tabs[page]
+local function makeDropdown(page, key, title, optsList)
+	local p = tabPages[page]
 	pcall(function()
-		t:CreateDropdown({
-			Name = name,
-			Options = options,
-			CurrentOption = { config[key] },
+		p:CreateDropdown({
+			Name = title,
+			Options = optsList,
+			CurrentOption = { Cfg[key] },
 			MultipleOptions = false,
 			Flag = "BrN_ZCD_" .. key,
 			Callback = function(opt)
-				local v = type(opt) == "table" and opt[1] or opt
-				if v then
-					config[key] = v
-					if key == "world" then pendingWorld, pendingLevel = nil, nil end
-					save()
+				local chosen = type(opt) == "table" and opt[1] or opt
+				if chosen then
+					Cfg[key] = chosen
+					if key == "world" then queuedWorld, queuedLevel = nil, nil end
+					persistConfig()
 				end
-			end
+			end,
 		})
 	end)
 end
 
-local function info(page, text)
-	local t = tabs[page]
-	if not t or not t.CreateLabel then return nil end
-	local ok, l = pcall(function() return t:CreateLabel(text) end)
-	return ok and l or nil
+local function makeLabel(page, text)
+	local p = tabPages[page]
+	if not p or not p.CreateLabel then return nil end
+	local ok, lbl = pcall(function() return p:CreateLabel(text) end)
+	return ok and lbl or nil
 end
 
-local function button(page, text, fn)
-	local t = tabs[page]
+local function makeButton(page, title, fn)
+	local p = tabPages[page]
 	pcall(function()
-		t:CreateButton({
-			Name = text,
-			Callback = fn
+		p:CreateButton({
+			Name = title,
+			Callback = fn,
 		})
 	end)
 end
 
-local function notify(t)
+local function pushNotify(msg)
 	pcall(function()
 		Rayfield:Notify({
 			Title = "BrN Hub | ZCD",
-			Content = tostring(t),
-			Duration = 4
+			Content = tostring(msg),
+			Duration = 4,
 		})
 	end)
 end
 
-local function invoke(folder, name, ...)
-	local r = remote(folder, name)
+local function invokeRemote(folderName, remoteName, ...)
+	local r = resolveGameRemote(folderName, remoteName)
 	if not r or not r:IsA("RemoteFunction") then return nil end
-	local ok, result = pcall(r.InvokeServer, r, ...)
-	if ok then return result end
+	local ok, out = pcall(r.InvokeServer, r, ...)
+	if ok then return out end
 end
 
-local function fire(folder, name, ...)
-	local r = remote(folder, name)
+local function fireRemote(folderName, remoteName, ...)
+	local r = resolveGameRemote(folderName, remoteName)
 	if r and r:IsA("RemoteEvent") then return pcall(r.FireServer, r, ...) end
 	return false
 end
 
-local function inGame()
-	return not menuVisible() and (workspace:GetAttribute("Ingame") == true or workspace:GetAttribute("RaidZustand") == "Kampf")
+local function inMatch()
+	return not isStageMenuOpen() and (Wk:GetAttribute("Ingame") == true or Wk:GetAttribute("RaidZustand") == "Kampf")
 end
 
-local function character()
-	local ch = me.Character
-	local h = ch and ch:FindFirstChildOfClass("Humanoid")
-	if h and h.Health > 0 then return ch, h end
+local function liveChar()
+	local ch = Me.Character
+	local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+	if hum and hum.Health > 0 then return ch, hum end
 end
 
-local function isWeapon(v)
-	return v:IsA("Tool") and (type(v:GetAttribute("WeaponId")) == "string" or v:GetAttribute("_ammo") ~= nil)
+local function isBlasterTool(inst)
+	return inst:IsA("Tool") and (type(inst:GetAttribute("WeaponId")) == "string" or inst:GetAttribute("_ammo") ~= nil)
 end
 
-local function weapon()
-	local ch = character()
+local function equippedBlaster()
+	local ch = liveChar()
 	if not ch then return nil end
-	for _, v in ipairs(ch:GetChildren()) do
-		if isWeapon(v) then return v end
+	for _, item in ipairs(ch:GetChildren()) do
+		if isBlasterTool(item) then return item end
 	end
 end
 
-local held
-local function release()
-	if held then pcall(held.Deactivate, held); held = nil end
-end
-
-local function rootPart()
-	local ch, h = character()
-	return ch and ch:FindFirstChild("HumanoidRootPart"), h, ch
-end
-
-local function valid(p)
-	local z = p and p.Parent
-	local h = z and z:FindFirstChildOfClass("Humanoid")
-	return h and h.Health > 0 and z:GetAttribute("Unverwundbar") ~= true and z:IsDescendantOf(workspace)
-end
-
-local castGameRays, weaponConfig
-local function combatModules()
-	if not castGameRays then
-		local blaster = RS:FindFirstChild("Blaster")
-		local utility = blaster and blaster:FindFirstChild("Utility")
-		local module = utility and utility:FindFirstChild("castRays")
-		if module then local ok, v = pcall(require, module); if ok and type(v) == "function" then castGameRays = v end end
-	end
-	if not weaponConfig then
-		local modules = RS:FindFirstChild("GameModules")
-		local module = modules and modules:FindFirstChild("WeaponConfig")
-		if module then local ok, v = pcall(require, module); if ok and type(v) == "table" then weaponConfig = v end end
+local activeHeldTool
+local function releaseBlaster()
+	if activeHeldTool then
+		pcall(activeHeldTool.Deactivate, activeHeldTool)
+		activeHeldTool = nil
 	end
 end
 
-local function weaponNumber(tool, key, attr, fallback)
-	if tool and weaponConfig and type(weaponConfig.Get) == "function" then
-		local ok, v = pcall(weaponConfig.Get, tool, key, attr)
-		if ok and type(v) == "number" and v > 0 then return v end
-	end
-	local v = tool and tool:GetAttribute(attr)
-	return type(v) == "number" and v > 0 and v or fallback
+local function getRootAndHum()
+	local ch, hum = liveChar()
+	return ch and ch:FindFirstChild("HumanoidRootPart"), hum, ch
 end
 
-local function shotParams()
-	local rp = RaycastParams.new()
-	rp.FilterType = Enum.RaycastFilterType.Exclude
-	rp.IgnoreWater = true
-	local excluded = Tags:GetTagged("RayExclude")
-	for _, pl in ipairs(Players:GetPlayers()) do
-		if pl.Character then table.insert(excluded, pl.Character) end
-	end
-	rp.FilterDescendantsInstances = excluded
-	if me.Team and not me.Neutral then pcall(function() rp.CollisionGroup = me.Team.Name end) end
-	return rp
+local function isZombieTargetValid(part)
+	local zModel = part and part.Parent
+	local hum = zModel and zModel:FindFirstChildOfClass("Humanoid")
+	return hum and hum.Health > 0 and zModel:GetAttribute("Unverwundbar") ~= true and zModel:IsDescendantOf(Wk)
 end
 
-local function shotHits(origin, p, tool)
-	if not valid(p) then return false end
-	local delta = p.Position - origin
-	local range = weaponNumber(tool, "Range", "range", 350)
-	if delta.Magnitude < 0.2 or delta.Magnitude > range then return false end
-	local radius = weaponNumber(tool, "RayRadius", "rayRadius", 0.4)
-	if castGameRays then
-		local ok, r = pcall(castGameRays, me, origin, { delta.Unit * math.min(range, delta.Magnitude + 2) }, radius)
-		if ok and type(r) == "table" then
-			local hit = r[1]
-			return hit ~= nil and hit.taggedHumanoid == p.Parent:FindFirstChildOfClass("Humanoid")
+local castBlasterRays, blasterCfgMod
+local function loadCombatHelpers()
+	if not castBlasterRays then
+		local blaster = RepSvc:FindFirstChild("Blaster")
+		local util = blaster and blaster:FindFirstChild("Utility")
+		local mod = util and util:FindFirstChild("castRays")
+		if mod then
+			local ok, fn = pcall(require, mod)
+			if ok and type(fn) == "function" then castBlasterRays = fn end
 		end
 	end
-	local hit = workspace:Raycast(origin, delta.Unit * math.min(range, delta.Magnitude + 2), shotParams())
-	return hit ~= nil and hit.Instance:IsDescendantOf(p.Parent)
-end
-
-local function aimPart(z, origin, tool)
-	if not z then return nil end
-	for _, name in ipairs({ "Head", "UpperTorso", "Torso", "HumanoidRootPart", "LowerTorso" }) do
-		local p = z:FindFirstChild(name)
-		if p and p:IsA("BasePart") and shotHits(origin, p, tool) then return p end
+	if not blasterCfgMod then
+		local gMod = RepSvc:FindFirstChild("GameModules")
+		local mod = gMod and gMod:FindFirstChild("WeaponConfig")
+		if mod then
+			local ok, tbl = pcall(require, mod)
+			if ok and type(tbl) == "table" then blasterCfgMod = tbl end
+		end
 	end
-	local p = z.PrimaryPart
-	if p and shotHits(origin, p, tool) then return p end
 end
 
-local function visible(p)
-	local cam = workspace.CurrentCamera
-	return cam ~= nil and shotHits(cam.CFrame.Position, p, weapon())
+local function readWeaponStat(tool, key, attrName, fallbackVal)
+	if tool and blasterCfgMod and type(blasterCfgMod.Get) == "function" then
+		local ok, val = pcall(blasterCfgMod.Get, tool, key, attrName)
+		if ok and type(val) == "number" and val > 0 then return val end
+	end
+	local raw = tool and tool:GetAttribute(attrName)
+	return type(raw) == "number" and raw > 0 and raw or fallbackVal
 end
 
-local function zombieList(root)
-	local folder = workspace:FindFirstChild("Zombies")
-	local list = {}
-	if not (folder and root) then return list end
-	for _, z in ipairs(folder:GetChildren()) do
-		if z:IsA("Model") then
-			local p = z:FindFirstChild("HumanoidRootPart") or z.PrimaryPart or z:FindFirstChild("Head")
-			if p and p:IsA("BasePart") and valid(p) then
-				table.insert(list, { part = p, distance = (p.Position - root.Position).Magnitude })
+local function buildRaycastParams()
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.IgnoreWater = true
+	local ignoreList = TagSvc:GetTagged("RayExclude")
+	for _, pl in ipairs(PlrSvc:GetPlayers()) do
+		if pl.Character then table.insert(ignoreList, pl.Character) end
+	end
+	params.FilterDescendantsInstances = ignoreList
+	if Me.Team and not Me.Neutral then
+		pcall(function() params.CollisionGroup = Me.Team.Name end)
+	end
+	return params
+end
+
+local function canHitPart(origin, part, tool)
+	if not isZombieTargetValid(part) then return false end
+	local delta = part.Position - origin
+	local maxRange = readWeaponStat(tool, "Range", "range", 350)
+	if delta.Magnitude < 0.2 or delta.Magnitude > maxRange then return false end
+	local radius = readWeaponStat(tool, "RayRadius", "rayRadius", 0.4)
+	if castBlasterRays then
+		local ok, res = pcall(castBlasterRays, Me, origin, { delta.Unit * math.min(maxRange, delta.Magnitude + 2) }, radius)
+		if ok and type(res) == "table" then
+			local hit = res[1]
+			return hit ~= nil and hit.taggedHumanoid == part.Parent:FindFirstChildOfClass("Humanoid")
+		end
+	end
+	local rayHit = Wk:Raycast(origin, delta.Unit * math.min(maxRange, delta.Magnitude + 2), buildRaycastParams())
+	return rayHit ~= nil and rayHit.Instance:IsDescendantOf(part.Parent)
+end
+
+local function pickZombieHitbox(zModel, origin, tool)
+	if not zModel then return nil end
+	for _, pName in ipairs({ "Head", "UpperTorso", "Torso", "HumanoidRootPart", "LowerTorso" }) do
+		local p = zModel:FindFirstChild(pName)
+		if p and p:IsA("BasePart") and canHitPart(origin, p, tool) then return p end
+	end
+	local prim = zModel.PrimaryPart
+	if prim and canHitPart(origin, prim, tool) then return prim end
+end
+
+local function isPartVisible(part)
+	local cam = Wk.CurrentCamera
+	return cam ~= nil and canHitPart(cam.CFrame.Position, part, equippedBlaster())
+end
+
+local function sortedZombies(root)
+	local folder = Wk:FindFirstChild("Zombies")
+	local entries = {}
+	if not (folder and root) then return entries end
+	for _, zModel in ipairs(folder:GetChildren()) do
+		if zModel:IsA("Model") then
+			local p = zModel:FindFirstChild("HumanoidRootPart") or zModel.PrimaryPart or zModel:FindFirstChild("Head")
+			if p and p:IsA("BasePart") and isZombieTargetValid(p) then
+				table.insert(entries, { part = p, dist = (p.Position - root.Position).Magnitude })
 			end
 		end
 	end
-	table.sort(list, function(a, b) return a.distance < b.distance end)
-	return list
+	table.sort(entries, function(a, b) return a.dist < b.dist end)
+	return entries
 end
 
-local function target(requireVisible)
-	local root = rootPart()
-	local cam = workspace.CurrentCamera
-	local tool = weapon()
-	for _, entry in ipairs(zombieList(root)) do
-		if not requireVisible then return entry.part end
+local function findBestTarget(mustBeVisible)
+	local root = getRootAndHum()
+	local cam = Wk.CurrentCamera
+	local tool = equippedBlaster()
+	for _, entry in ipairs(sortedZombies(root)) do
+		if not mustBeVisible then return entry.part end
 		if cam then
-			local p = aimPart(entry.part.Parent, cam.CFrame.Position, tool)
-			if p then return p end
+			local hitP = pickZombieHitbox(entry.part.Parent, cam.CFrame.Position, tool)
+			if hitP then return hitP end
 		end
 	end
 end
 
-local chosen, locked, farmGoal = nil, nil, nil
-local lastPlan = 0
-local rejectedPos, rejectedUntil = nil, 0
+local aimedPart, lockedPart, hoverSpot = nil, nil, nil
+local lastPlanTime = 0
+local blockedSpot, blockedUntil = nil, 0
 
-local function positionAllowed(pos)
-	return not rejectedPos or os.clock() >= rejectedUntil or (pos - rejectedPos).Magnitude > 5
+local function isSpotAllowed(pos)
+	return not blockedSpot or os.clock() >= blockedUntil or (pos - blockedSpot).Magnitude > 5
 end
 
-local function clearAt(pos, root, ch)
+local function isSpotClear(pos, root, ch)
 	local op = OverlapParams.new()
 	op.FilterType = Enum.RaycastFilterType.Exclude
 	op.FilterDescendantsInstances = { ch }
 	op.RespectCanCollide = true
 	op.MaxParts = 1
-	local size = Vector3.new(math.max(root.Size.X + 1.5, 3.5), math.max(root.Size.Y + 3, 5.5), math.max(root.Size.Z + 1.5, 3.5))
-	return #workspace:GetPartBoundsInBox(CFrame.new(pos), size, op) == 0
+	local boxSize = Vector3.new(math.max(root.Size.X + 1.5, 3.5), math.max(root.Size.Y + 3, 5.5), math.max(root.Size.Z + 1.5, 3.5))
+	return #Wk:GetPartBoundsInBox(CFrame.new(pos), boxSize, op) == 0
 end
 
-local function planFor(p, root, ch, tool)
-	if not valid(p) then return nil end
-	local base = p.Position
-	local height = math.clamp(config.height, 10, 70)
+local function computeHoverPoint(part, root, ch, tool)
+	if not isZombieTargetValid(part) then return nil end
+	local base = part.Position
+	local hOffset = math.clamp(Cfg.height, 10, 70)
 	local head = ch:FindFirstChild("Head")
-	local eyeOffset = head and math.clamp(head.Position.Y - root.Position.Y, 1, 4) or 2
-	local cam = workspace.CurrentCamera
+	local eyeOff = head and math.clamp(head.Position.Y - root.Position.Y, 1, 4) or 2
+	local cam = Wk.CurrentCamera
 	if cam then
-		local actual = cam.CFrame.Position - root.Position
-		if actual.Magnitude < 6 then eyeOffset = math.clamp(actual.Y, 0.5, 5) end
+		local camDelta = cam.CFrame.Position - root.Position
+		if camDelta.Magnitude < 6 then eyeOff = math.clamp(camDelta.Y, 0.5, 5) end
 	end
-	local near = Vector3.new(root.Position.X - base.X, 0, root.Position.Z - base.Z)
-	local start = near.Magnitude > 1 and math.atan2(near.Z, near.X) or 0
-	if farmGoal and locked == p and (farmGoal - base).Magnitude < height + 28 and positionAllowed(farmGoal) and clearAt(farmGoal, root, ch) then
-		local part = aimPart(p.Parent, farmGoal + Vector3.new(0, eyeOffset, 0), tool)
-		if part then return farmGoal, part end
+	local horiz = Vector3.new(root.Position.X - base.X, 0, root.Position.Z - base.Z)
+	local startAngle = horiz.Magnitude > 1 and math.atan2(horiz.Z, horiz.X) or 0
+	if hoverSpot and lockedPart == part and (hoverSpot - base).Magnitude < hOffset + 28 and isSpotAllowed(hoverSpot) and isSpotClear(hoverSpot, root, ch) then
+		local hitP = pickZombieHitbox(part.Parent, hoverSpot + Vector3.new(0, eyeOff, 0), tool)
+		if hitP then return hoverSpot, hitP end
 	end
-	for _, rise in ipairs({ 0, 8, 16 }) do
-		for _, radius in ipairs({ 8, 16 }) do
-			for i = 0, 7 do
-				local angle = start + i * math.pi / 4
-				local pos = base + Vector3.new(math.cos(angle) * radius, height + rise, math.sin(angle) * radius)
-				if positionAllowed(pos) and clearAt(pos, root, ch) then
-					local part = aimPart(p.Parent, pos + Vector3.new(0, eyeOffset, 0), tool)
-					if part then return pos, part end
+	for _, lift in ipairs({ 0, 8, 16 }) do
+		for _, rad in ipairs({ 8, 16 }) do
+			for step = 0, 7 do
+				local ang = startAngle + step * math.pi / 4
+				local cand = base + Vector3.new(math.cos(ang) * rad, hOffset + lift, math.sin(ang) * rad)
+				if isSpotAllowed(cand) and isSpotClear(cand, root, ch) then
+					local hitP = pickZombieHitbox(part.Parent, cand + Vector3.new(0, eyeOff, 0), tool)
+					if hitP then return cand, hitP end
 				end
 			end
 		end
 	end
 end
 
-local function selectFarm(root, ch, tool)
-	local candidates = zombieList(root)
-	if valid(locked) then
-		local pos, p = planFor(locked, root, ch, tool)
-		if pos then return locked, pos, p end
+local function chooseFarmTarget(root, ch, tool)
+	local list = sortedZombies(root)
+	if isZombieTargetValid(lockedPart) then
+		local pt, hp = computeHoverPoint(lockedPart, root, ch, tool)
+		if pt then return lockedPart, pt, hp end
 	end
-	for i = 1, math.min(#candidates, 4) do
-		local enemy = candidates[i].part
-		if enemy ~= locked then
-			local pos, p = planFor(enemy, root, ch, tool)
-			if pos then return enemy, pos, p end
+	for i = 1, math.min(#list, 4) do
+		local candPart = list[i].part
+		if candPart ~= lockedPart then
+			local pt, hp = computeHoverPoint(candPart, root, ch, tool)
+			if pt then return candPart, pt, hp end
 		end
 	end
 	return nil, nil, nil
 end
 
-local flightPart, flightAttachment, flightVelocity = nil, nil, nil
-local hoverY = nil
-local speedHumanoid, speedOriginal = nil, nil
+local moverRoot, moverAttach, moverVel = nil, nil, nil
+local lockedHoverY = nil
+local speedHumRef, prevWalkSpeed = nil, nil
 
-local function clearFlight()
-	if flightVelocity then pcall(function() flightVelocity:Destroy() end) end
-	if flightAttachment then pcall(function() flightAttachment:Destroy() end) end
-	flightPart, flightAttachment, flightVelocity = nil, nil, nil
-	hoverY = nil
+local function teardownMover()
+	if moverVel then pcall(function() moverVel:Destroy() end) end
+	if moverAttach then pcall(function() moverAttach:Destroy() end) end
+	moverRoot, moverAttach, moverVel = nil, nil, nil
+	lockedHoverY = nil
 end
 
-local function restoreSpeed()
-	if speedHumanoid and speedHumanoid.Parent and speedOriginal then
-		pcall(function() speedHumanoid.WalkSpeed = speedOriginal end)
+local function restoreWalkSpeed()
+	if speedHumRef and speedHumRef.Parent and prevWalkSpeed then
+		pcall(function() speedHumRef.WalkSpeed = prevWalkSpeed end)
 	end
-	speedHumanoid, speedOriginal = nil, nil
+	speedHumRef, prevWalkSpeed = nil, nil
 end
 
-local function velocity(root, v)
-	if flightPart ~= root or not flightVelocity or not flightVelocity.Parent then
-		clearFlight()
-		flightPart = root
-		flightAttachment = Instance.new("Attachment")
-		flightAttachment.Name = ID
-		flightAttachment.Parent = root
-		flightVelocity = Instance.new("LinearVelocity")
-		flightVelocity.Name = ID
-		flightVelocity.Attachment0 = flightAttachment
-		flightVelocity.RelativeTo = Enum.ActuatorRelativeTo.World
-		flightVelocity.MaxForce = math.huge
-		flightVelocity.Parent = root
+local function applyMoverVelocity(root, vec)
+	if moverRoot ~= root or not moverVel or not moverVel.Parent then
+		teardownMover()
+		moverRoot = root
+		moverAttach = Instance.new("Attachment")
+		moverAttach.Name = HubCleanupKey
+		moverAttach.Parent = root
+		moverVel = Instance.new("LinearVelocity")
+		moverVel.Name = HubCleanupKey
+		moverVel.Attachment0 = moverAttach
+		moverVel.RelativeTo = Enum.ActuatorRelativeTo.World
+		moverVel.MaxForce = math.huge
+		moverVel.Parent = root
 	end
-	flightVelocity.VectorVelocity = v
+	moverVel.VectorVelocity = vec
 end
 
-local function movementTick()
-	local root, h = rootPart()
-	if not root then clearFlight(); restoreSpeed(); return end
-	local playMenu = pg:FindFirstChild("PlayMenue")
-	if not inGame() and playMenu and playMenu:IsA("ScreenGui") and playMenu.Enabled then
-		if flightPart then clearFlight() end
+local function stepMovement()
+	local root, hum = getRootAndHum()
+	if not root then teardownMover(); restoreWalkSpeed(); return end
+	local playMenu = GuiRoot:FindFirstChild("PlayMenue")
+	if not inMatch() and playMenu and playMenu:IsA("ScreenGui") and playMenu.Enabled then
+		if moverRoot then teardownMover() end
 		return
 	end
-	if on("speedMode") then
-		if speedHumanoid ~= h then restoreSpeed(); speedHumanoid = h; speedOriginal = h.WalkSpeed end
-		h.WalkSpeed = config.speed
-	elseif speedHumanoid then
-		restoreSpeed()
+	if isOn("speedMode") then
+		if speedHumRef ~= hum then
+			restoreWalkSpeed()
+			speedHumRef = hum
+			prevWalkSpeed = hum.WalkSpeed
+		end
+		hum.WalkSpeed = Cfg.speed
+	elseif speedHumRef then
+		restoreWalkSpeed()
 	end
-	if active("farm") and inGame() and not endState and valid(locked) and farmGoal then
-		local pos = farmGoal
-		local flat = Vector3.new(locked.Position.X, pos.Y, locked.Position.Z)
-		if (root.Position - pos).Magnitude > 2 then
-			if not clearAt(pos, root, root.Parent) then
-				rejectedPos, rejectedUntil = pos, os.clock() + 5
-				farmGoal = nil; locked = nil; chosen = nil
-				clearFlight()
+	if isActive("farm") and inMatch() and not roundEndData and isZombieTargetValid(lockedPart) and hoverSpot then
+		local dest = hoverSpot
+		local lookAtFlat = Vector3.new(lockedPart.Position.X, dest.Y, lockedPart.Position.Z)
+		if (root.Position - dest).Magnitude > 2 then
+			if not isSpotClear(dest, root, root.Parent) then
+				blockedSpot, blockedUntil = dest, os.clock() + 5
+				hoverSpot = nil; lockedPart = nil; aimedPart = nil
+				teardownMover()
 				return
 			end
-			root.CFrame = (flat - pos).Magnitude > 0.1 and CFrame.lookAt(pos, flat) or CFrame.new(pos)
+			root.CFrame = (lookAtFlat - dest).Magnitude > 0.1 and CFrame.lookAt(dest, lookAtFlat) or CFrame.new(dest)
 			root.AssemblyLinearVelocity = Vector3.zero
 		end
-		velocity(root, Vector3.zero)
+		applyMoverVelocity(root, Vector3.zero)
 		root.AssemblyAngularVelocity = Vector3.zero
 		return
 	end
-	if active("farm") and inGame() then
-		if flightPart then clearFlight() end
+	if isActive("farm") and inMatch() then
+		if moverRoot then teardownMover() end
 		return
 	end
-	if on("loop") and not inGame() then
-		if flightPart then clearFlight() end
+	if isOn("loop") and not inMatch() then
+		if moverRoot then teardownMover() end
 		return
 	end
-	if on("fly") then
-		local cam = workspace.CurrentCamera
-		local move = h.MoveDirection
-		local y = (UIS:IsKeyDown(Enum.KeyCode.Space) and 1 or 0) - (UIS:IsKeyDown(Enum.KeyCode.LeftControl) and 1 or 0)
-		if cam then velocity(root, Vector3.new(move.X, y, move.Z) * config.flySpeed) end
+	if isOn("fly") then
+		local cam = Wk.CurrentCamera
+		local dir = hum.MoveDirection
+		local vert = (InputSvc:IsKeyDown(Enum.KeyCode.Space) and 1 or 0) - (InputSvc:IsKeyDown(Enum.KeyCode.LeftControl) and 1 or 0)
+		if cam then applyMoverVelocity(root, Vector3.new(dir.X, vert, dir.Z) * Cfg.flySpeed) end
 		return
 	end
-	if on("hover") then
-		if flightPart ~= root then clearFlight() end
-		local y = hoverY or root.Position.Y
-		velocity(root, Vector3.new(h.MoveDirection.X * h.WalkSpeed, math.clamp((y - root.Position.Y) * 8, -35, 35), h.MoveDirection.Z * h.WalkSpeed))
-		hoverY = y
+	if isOn("hover") then
+		if moverRoot ~= root then teardownMover() end
+		local yLevel = lockedHoverY or root.Position.Y
+		applyMoverVelocity(root, Vector3.new(hum.MoveDirection.X * hum.WalkSpeed, math.clamp((yLevel - root.Position.Y) * 8, -35, 35), hum.MoveDirection.Z * hum.WalkSpeed))
+		lockedHoverY = yLevel
 		return
 	end
-	if flightPart then clearFlight() end
+	if moverRoot then teardownMover() end
 end
 
-local renderName = ID .. "_Aim"
-pcall(function() Run:UnbindFromRenderStep(renderName) end)
+local aimRenderStepName = HubCleanupKey .. "_Aim"
+pcall(function() RunLoop:UnbindFromRenderStep(aimRenderStepName) end)
 pcall(function()
-	Run:BindToRenderStep(renderName, Enum.RenderPriority.Last.Value - 1, function()
-		if not alive or not inGame() or not (on("aim") or active("farm") or active("shoot")) or not valid(chosen) then return end
-		local cam = workspace.CurrentCamera
-		if cam and (cam.CFrame.Position - chosen.Position).Magnitude > 0.1 then
-			cam.CFrame = CFrame.lookAt(cam.CFrame.Position, chosen.Position)
+	RunLoop:BindToRenderStep(aimRenderStepName, Enum.RenderPriority.Last.Value - 1, function()
+		if not HubActive or not inMatch() or not (isOn("aim") or isActive("farm") or isActive("shoot")) or not isZombieTargetValid(aimedPart) then return end
+		local cam = Wk.CurrentCamera
+		if cam and (cam.CFrame.Position - aimedPart.Position).Magnitude > 0.1 then
+			cam.CFrame = CFrame.lookAt(cam.CFrame.Position, aimedPart.Position)
 		end
 	end)
 end)
 
-local silentAvailable = false
-local originalShoot = nil
-local controller = nil
+local silentRedirectReady = false
+local baseShootFn = nil
+local blasterCtrl = nil
 pcall(function()
-	controller = require(RS:WaitForChild("Blaster", 5):WaitForChild("Scripts", 5):WaitForChild("BlasterController", 5))
-	if type(controller.shoot) ~= "function" then return end
-	originalShoot = controller.shoot
-	controller.shoot = function(self, ...)
-		if not alive or not on("silent") or not inGame() then return originalShoot(self, ...) end
-		local t = valid(chosen) and chosen or target(true)
-		local cam = workspace.CurrentCamera
-		if not (cam and t and visible(t)) then return originalShoot(self, ...) end
-		local cf = cam.CFrame
-		cam.CFrame = CFrame.lookAt(cf.Position, t.Position)
-		local results = table.pack(pcall(originalShoot, self, ...))
-		if cam.Parent then cam.CFrame = cf end
-		if not results[1] then error(results[2], 0) end
-		return table.unpack(results, 2, results.n)
+	blasterCtrl = require(RepSvc:WaitForChild("Blaster", 5):WaitForChild("Scripts", 5):WaitForChild("BlasterController", 5))
+	if type(blasterCtrl.shoot) ~= "function" then return end
+	baseShootFn = blasterCtrl.shoot
+	blasterCtrl.shoot = function(self, ...)
+		if not HubActive or not isOn("silent") or not inMatch() then return baseShootFn(self, ...) end
+		local tgt = isZombieTargetValid(aimedPart) and aimedPart or findBestTarget(true)
+		local cam = Wk.CurrentCamera
+		if not (cam and tgt and isPartVisible(tgt)) then return baseShootFn(self, ...) end
+		local origCf = cam.CFrame
+		cam.CFrame = CFrame.lookAt(origCf.Position, tgt.Position)
+		local packed = table.pack(pcall(baseShootFn, self, ...))
+		if cam.Parent then cam.CFrame = origCf end
+		if not packed[1] then error(packed[2], 0) end
+		return table.unpack(packed, 2, packed.n)
 	end
-	silentAvailable = true
+	silentRedirectReady = true
 end)
 
--- Populate Tabs
-addSec("Combat", "Autofarm & Aim")
-local combatStatus = info("Combat", "Idle | enable autofarm or auto shoot")
-toggle("Combat", "farm", "Teleport + hover autofarm (includes shooting)")
-slider("Combat", "height", "Hover height", 10, 70)
-toggle("Combat", "shoot", "Auto shoot")
-toggle("Combat", "aim", "Visible aim lock")
-toggle("Combat", "silent", "Silent aim (normal shot redirect)")
-toggle("Combat", "equip", "Auto equip weapon")
-info("Combat", silentAvailable and "Shot redirect available; server checks still apply." or "Shot redirect unavailable in this client; use aim lock.")
+-- Populate Tabs (reordered: Lobby Loop & Rounds first, then Rewards, Combat, Movement, Stats, Misc)
+makeSection("Lobby Loop", "Stage & Loop")
+local loopStatusLbl = makeLabel("Lobby Loop", resumedRun and "Resuming your selected settings..." or "Idle | choose settings, then enable Full gameplay loop")
+makeDropdown("Lobby Loop", "world", "Starting world", { "Welt1", "Welt2", "Welt3", "Welt4", "Welt5", "Welt6", "Welt7", "Welt8" })
+makeSlider("Lobby Loop", "level", "Starting stage", 1, 10)
+makeDropdown("Lobby Loop", "difficulty", "Difficulty", { "Normal", "Hard", "Nightmare" })
+makeDropdown("Lobby Loop", "cycle", "After winning", { "Same stage", "Next stage", "Progress through worlds" })
+local targetProgressLbl = makeLabel("Lobby Loop", "Progress target: " .. Cfg.world .. " / Stage " .. tostring(Cfg.level))
+makeLabel("Lobby Loop", "Progress through worlds: advance each stage, then enter the next world at stage 1.")
+makeDropdown("Lobby Loop", "finish", "Transition", { "Return to lobby", "Direct replay / next" })
+makeToggle("Lobby Loop", "autoExecute", "Auto execute + restore configs")
+autoExecLbl = makeLabel("Lobby Loop", type(queueTpFn) == "function" and (resumedRun and "Auto execute | settings resumed" or "Optional | enable to resume after server teleport") or "Auto execute unavailable: executor has no teleport queue")
+makeToggle("Lobby Loop", "loop", "Full gameplay loop")
+makeLabel("Lobby Loop", "Configure first. Enable Full gameplay loop only when ready to teleport.")
 
-addSec("Movement", "Speed, Fly & Hover")
-toggle("Movement", "speedMode", "Speed mode")
-slider("Movement", "speed", "Walk speed", 16, 100)
-toggle("Movement", "fly", "Fly mode")
-slider("Movement", "flySpeed", "Fly speed", 15, 120)
-info("Movement", "Space = up; Left Ctrl = down; movement controls = steer.")
-toggle("Movement", "hover", "Hover in place / move horizontally")
-
-addSec("Lobby Loop", "Stage & Loop")
-local status = info("Lobby Loop", continued and "Resuming your selected settings..." or "Idle | choose settings, then enable Full gameplay loop")
-drop("Lobby Loop", "world", "Starting world", { "Welt1", "Welt2", "Welt3", "Welt4", "Welt5", "Welt6", "Welt7", "Welt8" })
-slider("Lobby Loop", "level", "Starting stage", 1, 10)
-drop("Lobby Loop", "difficulty", "Difficulty", { "Normal", "Hard", "Nightmare" })
-drop("Lobby Loop", "cycle", "After winning", { "Same stage", "Next stage", "Progress through worlds" })
-local progressLabel = info("Lobby Loop", "Progress target: " .. config.world .. " / Stage " .. tostring(config.level))
-info("Lobby Loop", "Progress through worlds: advance each stage, then enter the next world at stage 1.")
-drop("Lobby Loop", "finish", "Transition", { "Return to lobby", "Direct replay / next" })
-toggle("Lobby Loop", "autoExecute", "Auto execute + restore configs")
-autoExecLabel = info("Lobby Loop", type(queueTeleport) == "function" and (continued and "Auto execute | settings resumed" or "Optional | enable to resume after server teleport") or "Auto execute unavailable: executor has no teleport queue")
-toggle("Lobby Loop", "loop", "Full gameplay loop")
-info("Lobby Loop", "Configure first. Enable Full gameplay loop only when ready to teleport.")
-
-addSec("Lobby Loop", "Queue & Entrance")
-button("Lobby Loop", "Remember lobby entrance position", function()
-	if inGame() then notify("Use this at the lobby entrance only."); return end
-	local root = rootPart(); if not root then return end
-	local p = root.Position; config.lobbyPoint = { p.X, p.Y, p.Z }; save(); notify("Lobby entrance saved.")
+makeSection("Lobby Loop", "Queue & Entrance")
+makeButton("Lobby Loop", "Remember lobby entrance position", function()
+	if inMatch() then pushNotify("Use this at the lobby entrance only."); return end
+	local root = getRootAndHum()
+	if not root then return end
+	local pos = root.Position
+	Cfg.lobbyPoint = { pos.X, pos.Y, pos.Z }
+	persistConfig()
+	pushNotify("Lobby entrance saved.")
 end)
-button("Lobby Loop", "Clear saved lobby entrance", function() config.lobbyPoint = nil; save() end)
-info("Lobby Loop", "Auto-detects empty PLAY queue zones. Saved entrance is an optional fallback.")
-info("Lobby Loop", "Manual execution always starts with toggles OFF. Auto execute restores active toggles only on server continuation.")
+makeButton("Lobby Loop", "Clear saved lobby entrance", function()
+	Cfg.lobbyPoint = nil
+	persistConfig()
+end)
+makeLabel("Lobby Loop", "Auto-detects empty PLAY queue zones. Saved entrance is an optional fallback.")
+makeLabel("Lobby Loop", "Manual execution always starts with toggles OFF. Auto execute restores active toggles only on server continuation.")
 
-addSec("Rounds", "Wave & Match Automation")
-toggle("Rounds", "gong", "Auto next-wave gong")
-toggle("Rounds", "start", "Auto start hosted lobby")
-toggle("Rounds", "retry", "Auto retry on defeat")
-toggle("Rounds", "lobby", "Auto return to lobby")
-toggle("Rounds", "replay", "Auto replay on victory")
-toggle("Rounds", "next", "Auto next stage on victory")
+makeSection("Rounds", "Wave & Match Automation")
+makeToggle("Rounds", "gong", "Auto next-wave gong")
+makeToggle("Rounds", "start", "Auto start hosted lobby")
+makeToggle("Rounds", "retry", "Auto retry on defeat")
+makeToggle("Rounds", "lobby", "Auto return to lobby")
+makeToggle("Rounds", "replay", "Auto replay on victory")
+makeToggle("Rounds", "next", "Auto next stage on victory")
 
-addSec("Rewards", "Auto Claims & Upgrades")
-toggle("Rewards", "bounty", "Auto claim completed bounties")
-toggle("Rewards", "wheel", "Auto free wheel spin")
-toggle("Rewards", "starter", "Auto claim starter crate")
-toggle("Rewards", "christmas", "Auto claim Christmas pass")
-toggle("Rewards", "castle", "Auto upgrade castle (spends gold)")
+makeSection("Rewards", "Auto Claims & Upgrades")
+makeToggle("Rewards", "bounty", "Auto claim completed bounties")
+makeToggle("Rewards", "wheel", "Auto free wheel spin")
+makeToggle("Rewards", "starter", "Auto claim starter crate")
+makeToggle("Rewards", "christmas", "Auto claim Christmas pass")
+makeToggle("Rewards", "castle", "Auto upgrade castle (spends gold)")
 
-addSec("Stats", "Match & Player Stats")
-local statWave = info("Stats", "Wave: —")
-local statGate = info("Stats", "Castle health: —")
-local statEnemies = info("Stats", "Remaining enemies: —")
-local statGold = info("Stats", "Gold: —")
-local statBoss = info("Stats", "Boss: —")
-local statRaid = info("Stats", "Raid: —")
-local statPower = info("Stats", "Power: —")
+makeSection("Combat", "Autofarm & Aim")
+local combatStatusLbl = makeLabel("Combat", "Idle | enable autofarm or auto shoot")
+makeToggle("Combat", "farm", "Teleport + hover autofarm (includes shooting)")
+makeSlider("Combat", "height", "Hover height", 10, 70)
+makeToggle("Combat", "shoot", "Auto shoot")
+makeToggle("Combat", "aim", "Visible aim lock")
+makeToggle("Combat", "silent", "Silent aim (normal shot redirect)")
+makeToggle("Combat", "equip", "Auto equip weapon")
+makeLabel("Combat", silentRedirectReady and "Shot redirect available; server checks still apply." or "Shot redirect unavailable in this client; use aim lock.")
 
-addSec("Misc", "Hub")
-info("Misc", "Press K to toggle the Rayfield UI.")
-button("Misc", "Copy Discord Invite", function()
-	if setclipboard then
+makeSection("Movement", "Speed, Fly & Hover")
+makeToggle("Movement", "speedMode", "Speed mode")
+makeSlider("Movement", "speed", "Walk speed", 16, 100)
+makeToggle("Movement", "fly", "Fly mode")
+makeSlider("Movement", "flySpeed", "Fly speed", 15, 120)
+makeLabel("Movement", "Space = up; Left Ctrl = down; movement controls = steer.")
+makeToggle("Movement", "hover", "Hover in place / move horizontally")
+
+makeSection("Stats", "Match & Player Stats")
+local statWaveLbl = makeLabel("Stats", "Wave: —")
+local statGateLbl = makeLabel("Stats", "Castle health: —")
+local statEnemiesLbl = makeLabel("Stats", "Remaining enemies: —")
+local statGoldLbl = makeLabel("Stats", "Gold: —")
+local statBossLbl = makeLabel("Stats", "Boss: —")
+local statRaidLbl = makeLabel("Stats", "Raid: —")
+local statPowerLbl = makeLabel("Stats", "Power: —")
+
+makeSection("Misc", "Hub")
+makeLabel("Misc", "Press K to toggle the Rayfield UI.")
+makeButton("Misc", "Copy Discord Invite", function()
+	if type(setclipboard) == "function" then
 		setclipboard("https://discord.gg/q7sQ33AHH2")
-		notify("Invite link copied to clipboard!")
+		pushNotify("Invite link copied to clipboard!")
 	end
 end)
-button("Misc", "Unload Script", function()
-	if env[ID] then pcall(env[ID]) end
+makeButton("Misc", "Unload Script", function()
+	if GlobalEnv[HubCleanupKey] then pcall(GlobalEnv[HubCleanupKey]) end
 	pcall(function() Rayfield:Destroy() end)
 end)
 
-listen("PlayMenue", "Hinweis", function(message)
-	if on("loop") or on("start") then notify(tostring(message)) end
-	if waitingAction then waitingAction.retryAfter = os.clock() + 5 end
+hookRemoteEvent("PlayMenue", "Hinweis", function(msg)
+	if isOn("loop") or isOn("start") then pushNotify(tostring(msg)) end
+	if pendingAction then pendingAction.retryAfter = os.clock() + 5 end
 end)
 
-listen("Runde", "Ende", function(event, data)
-	if event == "Start" and type(data) == "table" and not menuVisible() then
-		endState = data; voted = false; endAt = os.clock(); lastVoteAt = 0; waitingAction = nil; lobbyReadyAt = nil; menuState = nil
-	elseif event == "Schliessen" then
-		endState = nil; voted = false; waitingAction = nil; lobbyReadyAt = nil
+hookRemoteEvent("Runde", "Ende", function(evName, payload)
+	if evName == "Start" and type(payload) == "table" and not isStageMenuOpen() then
+		roundEndData = payload
+		voteSent = false
+		roundEndedAt = os.clock()
+		lastVoteTime = 0
+		pendingAction = nil
+		lobbySettledAt = nil
+		stageMenuData = nil
+	elseif evName == "Schliessen" then
+		roundEndData = nil
+		voteSent = false
+		pendingAction = nil
+		lobbySettledAt = nil
 	end
 end)
 
-local function isGuiVisible(obj)
-	local node = obj
-	while node and node ~= pg do
-		if node:IsA("LayerCollector") then
-			if not node.Enabled then return false end
-		elseif node:IsA("GuiObject") then
-			if not node.Visible then return false end
+local function isGuiNodeVisible(guiObj)
+	local curr = guiObj
+	while curr and curr ~= GuiRoot do
+		if curr:IsA("LayerCollector") then
+			if not curr.Enabled then return false end
+		elseif curr:IsA("GuiObject") then
+			if not curr.Visible then return false end
 		end
-		node = node.Parent
+		curr = curr.Parent
 	end
 	return true
 end
 
-local function clickButton(btn)
+local function triggerGuiButton(btnObj)
 	if type(firesignal) == "function" then
-		for _, sig in ipairs({ "Activated", "MouseButton1Click", "MouseButton1Down", "MouseButton1Up" }) do
-			local ok, s = pcall(function() return btn[sig] end)
-			if ok and s then pcall(firesignal, s) end
+		for _, sigName in ipairs({ "Activated", "MouseButton1Click", "MouseButton1Down", "MouseButton1Up" }) do
+			local ok, sig = pcall(function() return btnObj[sigName] end)
+			if ok and sig then pcall(firesignal, sig) end
 		end
 	end
-	if type(btn.Activate) == "function" then pcall(btn.Activate, btn) end
+	if type(btnObj.Activate) == "function" then pcall(btnObj.Activate, btnObj) end
 end
 
-local lastSkipAt = 0
-local function skipAllTick()
-	if not (on("loop") or on("lobby") or on("retry") or on("next") or on("replay")) then return end
-	if os.clock() - lastSkipAt < 0.5 then return end
-	for _, inst in ipairs(pg:GetDescendants()) do
-		if inst:IsA("GuiButton") and isGuiVisible(inst) then
-			local match = string.lower(inst.Name):find("skip all", 1, true) ~= nil
-			if not match and inst:IsA("TextButton") and string.lower(inst.Text):find("skip all", 1, true) then
-				match = true
+local lastSkipTime = 0
+local function stepSkipAll()
+	if not (isOn("loop") or isOn("lobby") or isOn("retry") or isOn("next") or isOn("replay")) then return end
+	if os.clock() - lastSkipTime < 0.5 then return end
+	for _, desc in ipairs(GuiRoot:GetDescendants()) do
+		if desc:IsA("GuiButton") and isGuiNodeVisible(desc) then
+			local matched = string.lower(desc.Name):find("skip all", 1, true) ~= nil
+			if not matched and desc:IsA("TextButton") and string.lower(desc.Text):find("skip all", 1, true) then
+				matched = true
 			end
-			if not match then
-				for _, child in ipairs(inst:GetDescendants()) do
-					if child:IsA("TextLabel") and child.Visible and string.lower(child.Text):find("skip all", 1, true) then
-						match = true; break
+			if not matched then
+				for _, sub in ipairs(desc:GetDescendants()) do
+					if sub:IsA("TextLabel") and sub.Visible and string.lower(sub.Text):find("skip all", 1, true) then
+						matched = true
+						break
 					end
 				end
 			end
-			if match then
-				lastSkipAt = os.clock()
-				clickButton(inst)
+			if matched then
+				lastSkipTime = os.clock()
+				triggerGuiButton(desc)
 				return
 			end
 		end
 	end
 end
 
-local function roundLocation(d)
-	local n = tonumber(d.WeltNummer)
-	local w = n and n >= 1 and n <= 8 and n % 1 == 0 and ("Welt" .. n) or lastSelectedWorld or config.world
-	local l = tonumber(d.Level) or lastSelectedLevel or config.level
-	return w, math.clamp(math.floor(l), 1, 10)
+local function resolveRoundCoords(d)
+	local wNum = tonumber(d.WeltNummer)
+	local wName = wNum and wNum >= 1 and wNum <= 8 and wNum % 1 == 0 and ("Welt" .. wNum) or cachedWorld or Cfg.world
+	local lNum = tonumber(d.Level) or cachedLevel or Cfg.level
+	return wName, math.clamp(math.floor(lNum), 1, 10)
 end
 
-local function finishRound()
-	if not endState or voted or os.clock() - endAt < 8 then return end
-	local results = pg:FindFirstChild("RundenEnde")
-	if not results or not results.Enabled then return end
-	local lobbyButton = results:FindFirstChild("Lobby", true)
-	if not lobbyButton or not lobbyButton:IsA("GuiButton") then return end
-	local node = lobbyButton
-	while node and node ~= results do
-		if node:IsA("GuiObject") and not node.Visible then return end
-		node = node.Parent
+local function stepRoundEnd()
+	if not roundEndData or voteSent or os.clock() - roundEndedAt < 8 then return end
+	local endGui = GuiRoot:FindFirstChild("RundenEnde")
+	if not endGui or not endGui.Enabled then return end
+	local lobbyBtn = endGui:FindFirstChild("Lobby", true)
+	if not lobbyBtn or not lobbyBtn:IsA("GuiButton") then return end
+	local curr = lobbyBtn
+	while curr and curr ~= endGui do
+		if curr:IsA("GuiObject") and not curr.Visible then return end
+		curr = curr.Parent
 	end
-	local d = endState
-	local vote = nil
-	local stopAtEnd = false
-	if on("loop") then
-		local w, l = roundLocation(d)
-		local worldNumber = tonumber(w:match("^Welt(%d+)$"))
-		local progressing = config.cycle ~= "Same stage"
-		local crossWorld = config.cycle == "Progress through worlds"
-		pendingWorld, pendingLevel = w, l
-		if d.Gewonnen and progressing and not d.Endless and not d.Tutorial then
-			if l < 10 then
-				pendingLevel = l + 1
-			elseif crossWorld and worldNumber and worldNumber < 8 then
-				pendingWorld, pendingLevel = "Welt" .. (worldNumber + 1), 1
-			elseif crossWorld and worldNumber == 8 then
-				stopAtEnd = true
+	local d = roundEndData
+	local choice = nil
+	local haltLoop = false
+	if isOn("loop") then
+		local wName, lNum = resolveRoundCoords(d)
+		local wIdx = tonumber(wName:match("^Welt(%d+)$"))
+		local advStage = Cfg.cycle ~= "Same stage"
+		local advWorld = Cfg.cycle == "Progress through worlds"
+		queuedWorld, queuedLevel = wName, lNum
+		if d.Gewonnen and advStage and not d.Endless and not d.Tutorial then
+			if lNum < 10 then
+				queuedLevel = lNum + 1
+			elseif advWorld and wIdx and wIdx < 8 then
+				queuedWorld, queuedLevel = "Welt" .. (wIdx + 1), 1
+			elseif advWorld and wIdx == 8 then
+				haltLoop = true
 			end
 		end
-		local changedWorld = pendingWorld ~= w
-		local changedLevel = pendingLevel ~= l
-		if d.NurLobby or config.finish == "Return to lobby" or changedWorld or stopAtEnd then
-			vote = "Lobby"
-		elseif d.Gewonnen and changedLevel and d.NaechstesLevel then
-			vote = "Next"
-		elseif d.Gewonnen and changedLevel then
-			vote = "Lobby"
+		local worldChanged = queuedWorld ~= wName
+		local levelChanged = queuedLevel ~= lNum
+		if d.NurLobby or Cfg.finish == "Return to lobby" or worldChanged or haltLoop then
+			choice = "Lobby"
+		elseif d.Gewonnen and levelChanged and d.NaechstesLevel then
+			choice = "Next"
+		elseif d.Gewonnen and levelChanged then
+			choice = "Lobby"
 		else
-			vote = "Replay"
+			choice = "Replay"
 		end
-		config.world, config.level = pendingWorld, pendingLevel
-		setLabelText(progressLabel, "Progress target: " .. config.world .. " / Stage " .. tostring(config.level))
-		if stopAtEnd then
-			setLabelText(progressLabel, "All 8 worlds completed | returning to lobby")
-			setToggle("loop", false)
-			setToggle("start", false)
+		Cfg.world, Cfg.level = queuedWorld, queuedLevel
+		writeLabel(targetProgressLbl, "Progress target: " .. Cfg.world .. " / Stage " .. tostring(Cfg.level))
+		if haltLoop then
+			writeLabel(targetProgressLbl, "All 8 worlds completed | returning to lobby")
+			forceToggle("loop", false)
+			forceToggle("start", false)
 		end
-		save()
-	elseif d.NurLobby and (on("lobby") or on("retry") or on("next") or on("replay")) then
-		vote = "Lobby"
-	elseif not d.Gewonnen and on("retry") then
-		vote = "Replay"
-	elseif on("lobby") then
-		vote = "Lobby"
-	elseif d.Gewonnen and on("next") and d.NaechstesLevel then
-		vote = "Next"
-	elseif d.Gewonnen and on("replay") then
-		vote = "Replay"
+		persistConfig()
+	elseif d.NurLobby and (isOn("lobby") or isOn("retry") or isOn("next") or isOn("replay")) then
+		choice = "Lobby"
+	elseif not d.Gewonnen and isOn("retry") then
+		choice = "Replay"
+	elseif isOn("lobby") then
+		choice = "Lobby"
+	elseif d.Gewonnen and isOn("next") and d.NaechstesLevel then
+		choice = "Next"
+	elseif d.Gewonnen and isOn("replay") then
+		choice = "Replay"
 	end
-	if vote then
-		if os.clock() - lastVoteAt < 4 then return end
-		lastVoteAt = os.clock()
-		if fire("Runde", "Ende", "Stimme", vote) then voted = true end
+	if choice then
+		if os.clock() - lastVoteTime < 4 then return end
+		lastVoteTime = os.clock()
+		if fireRemote("Runde", "Ende", "Stimme", choice) then voteSent = true end
 	end
 end
 
-local selectedQueue = nil
-local function insideQueue(zone, root)
-	local p = zone.CFrame:PointToObjectSpace(root.Position)
+local activeQueueZone = nil
+local function isInsideQueueZone(zone, root)
+	local rel = zone.CFrame:PointToObjectSpace(root.Position)
 	local half = zone.Size / 2
-	return math.abs(p.X) <= half.X and math.abs(p.Z) <= half.Z and math.abs(p.Y) <= half.Y + 2
+	return math.abs(rel.X) <= half.X and math.abs(rel.Z) <= half.Z and math.abs(rel.Y) <= half.Y + 2
 end
 
-local function queueZones()
-	local zones, seen = {}, {}
-	local function add(zone)
-		if zone and zone:IsA("BasePart") and zone:IsDescendantOf(workspace) and not seen[zone] then
-			seen[zone] = true; table.insert(zones, zone)
+local function collectQueueZones()
+	local out, seen = {}, {}
+	local function addPart(part)
+		if part and part:IsA("BasePart") and part:IsDescendantOf(Wk) and not seen[part] then
+			seen[part] = true
+			table.insert(out, part)
 		end
 	end
-	for _, zone in ipairs(Tags:GetTagged("QueuePlatform")) do add(zone) end
-	local lobby = workspace:FindFirstChild("Lobby")
-	local folder = lobby and lobby:FindFirstChild("QueuePlattformen")
-	if folder then
-		for _, group in ipairs(folder:GetChildren()) do add(group:FindFirstChild("QueueZone")) end
+	for _, tagPart in ipairs(TagSvc:GetTagged("QueuePlatform")) do addPart(tagPart) end
+	local lobbyFolder = Wk:FindFirstChild("Lobby")
+	local platFolder = lobbyFolder and lobbyFolder:FindFirstChild("QueuePlattformen")
+	if platFolder then
+		for _, grp in ipairs(platFolder:GetChildren()) do addPart(grp:FindFirstChild("QueueZone")) end
 	end
-	return zones
+	return out
 end
 
-local function eligibleQueue(zone)
-	if not zone or not zone:IsDescendantOf(workspace) then return false end
+local function isZoneEligible(zone)
+	if not zone or not zone:IsDescendantOf(Wk) then return false end
 	return zone:GetAttribute("Bereich") ~= "Nightmare" and zone:GetAttribute("AnzeigeSchwierigkeit") ~= "Nightmare"
 end
 
-local function findLobbyEntrance(root)
-	local zones = queueZones()
-	local best, dist = nil, math.huge
-	if eligibleQueue(selectedQueue) then
-		if insideQueue(selectedQueue, root) or (tonumber(selectedQueue:GetAttribute("AnzeigeSpieler")) or 0) == 0 then
-			return selectedQueue, #zones
+local function pickQueueZone(root)
+	local allZones = collectQueueZones()
+	local bestZone, bestDist = nil, math.huge
+	if isZoneEligible(activeQueueZone) then
+		if isInsideQueueZone(activeQueueZone, root) or (tonumber(activeQueueZone:GetAttribute("AnzeigeSpieler")) or 0) == 0 then
+			return activeQueueZone, #allZones
 		end
 	end
-	for _, zone in ipairs(zones) do
-		if eligibleQueue(zone) then
-			local occupied = tonumber(zone:GetAttribute("AnzeigeSpieler")) or 0
-			if occupied == 0 or insideQueue(zone, root) then
-				local d = (root.Position - zone.Position).Magnitude
-				if d < dist then best, dist = zone, d end
+	for _, z in ipairs(allZones) do
+		if isZoneEligible(z) then
+			local occ = tonumber(z:GetAttribute("AnzeigeSpieler")) or 0
+			if occ == 0 or isInsideQueueZone(z, root) then
+				local dist = (root.Position - z.Position).Magnitude
+				if dist < bestDist then bestZone, bestDist = z, dist end
 			end
 		end
 	end
-	selectedQueue = best
-	return best, #zones
+	activeQueueZone = bestZone
+	return bestZone, #allZones
 end
 
-local function teleportLobby(root, h, cf)
-	clearFlight()
-	h:Move(Vector3.zero, false)
-	root.CFrame = cf
+local function moveToLobbySpot(root, hum, targetCf)
+	teardownMover()
+	hum:Move(Vector3.zero, false)
+	root.CFrame = targetCf
 	root.AssemblyLinearVelocity = Vector3.zero
 	root.AssemblyAngularVelocity = Vector3.zero
 end
 
-local function readDisplayedMenu()
-	if not menuVisible() then return nil end
-	local menu = pg:FindFirstChild("PlayMenue")
-	local root = menu:FindFirstChild("Root")
+local function parseMenuFromGui()
+	if not isStageMenuOpen() then return nil end
+	local menu = GuiRoot:FindFirstChild("PlayMenue")
+	local root = menu and menu:FindFirstChild("Root")
 	local stage = root and root:FindFirstChild("Stage")
 	local banner = stage and stage:FindFirstChild("Banner")
-	local worldLabel = banner and banner:FindFirstChild("Welt")
-	local selection = stage and stage:FindFirstChild("Auswahl")
-	local startButton = stage and stage:FindFirstChild("Start")
-	local countdown = stage and stage:FindFirstChild("Countdown")
-	if not (worldLabel and worldLabel:IsA("TextLabel") and selection and selection:IsA("TextLabel") and startButton and startButton:IsA("TextButton")) then return nil end
-	local number = tonumber(worldLabel.Text:match("^World%s+(%d+)$"))
-	local level, difficulty = selection.Text:match("^Level%s+(%d+),%s*(%a+)$")
-	if not number or not level then return nil end
-	local data = {
-		Welt = "Welt" .. number,
-		Level = tonumber(level),
-		Schwierigkeit = difficulty,
-		IchBinHost = startButton.Visible,
-		Spielbar = startButton.Text == "Start",
-		CountdownBis = countdown and countdown.Visible and true or nil,
+	local worldLbl = banner and banner:FindFirstChild("Welt")
+	local selLbl = stage and stage:FindFirstChild("Auswahl")
+	local startBtn = stage and stage:FindFirstChild("Start")
+	local cdObj = stage and stage:FindFirstChild("Countdown")
+	if not (worldLbl and worldLbl:IsA("TextLabel") and selLbl and selLbl:IsA("TextLabel") and startBtn and startBtn:IsA("TextButton")) then return nil end
+	local wNum = tonumber(worldLbl.Text:match("^World%s+(%d+)$"))
+	local lStr, diffStr = selLbl.Text:match("^Level%s+(%d+),%s*(%a+)$")
+	if not wNum or not lStr then return nil end
+	local parsed = {
+		Welt = "Welt" .. wNum,
+		Level = tonumber(lStr),
+		Schwierigkeit = diffStr,
+		IchBinHost = startBtn.Visible,
+		Spielbar = startBtn.Text == "Start",
+		CountdownBis = cdObj and cdObj.Visible and true or nil,
 		Modus = "Level",
-		Offen = tonumber(level),
+		Offen = tonumber(lStr),
 		Welten = {},
 		HardFrei = {},
-		fromGui = true
+		fromGui = true,
 	}
-	local blocks = {}
 	for _, child in ipairs(stage:GetChildren()) do
-		if child.Name == "Block" and child:IsA("GuiObject") and child.Visible then table.insert(blocks, child) end
-	end
-	for _, block in ipairs(blocks) do
-		for _, btn in ipairs(block:GetChildren()) do
-			local index = tonumber(btn.Name:match("^Level_(%d+)$"))
-			local lock = btn:FindFirstChild("Schloss")
-			if index and btn:IsA("GuiButton") and btn.Visible and lock and lock:IsA("GuiObject") and not lock.Visible then
-				data.Offen = math.max(data.Offen, index)
+		if child.Name == "Block" and child:IsA("GuiObject") and child.Visible then
+			for _, btnObj in ipairs(child:GetChildren()) do
+				local idx = tonumber(btnObj.Name:match("^Level_(%d+)$"))
+				local lock = btnObj:FindFirstChild("Schloss")
+				if idx and btnObj:IsA("GuiButton") and btnObj.Visible and lock and lock:IsA("GuiObject") and not lock.Visible then
+					parsed.Offen = math.max(parsed.Offen, idx)
+				end
 			end
 		end
 	end
-	for _, entry in ipairs({ { "WeltZurueck", -1 }, { "WeltWeiter", 1 } }) do
-		local arrow = banner:FindFirstChild(entry[1])
-		local pic = arrow and arrow:FindFirstChild("Bild")
-		if arrow and arrow.Visible and pic and pic:IsA("ImageLabel") and pic.ImageTransparency < 0.1 then
-			table.insert(data.Welten, { Name = "Welt" .. (number + entry[2]), Frei = true })
+	for _, arrowSpec in ipairs({ { "WeltZurueck", -1 }, { "WeltWeiter", 1 } }) do
+		local arrow = banner:FindFirstChild(arrowSpec[1])
+		local img = arrow and arrow:FindFirstChild("Bild")
+		if arrow and arrow.Visible and img and img:IsA("ImageLabel") and img.ImageTransparency < 0.1 then
+			table.insert(parsed.Welten, { Name = "Welt" .. (wNum + arrowSpec[2]), Frei = true })
 		end
 	end
-	return data
+	return parsed
 end
 
-local function lobbyTick()
+local function stepLobbyLoop()
 	local now = os.clock()
-	if not (on("loop") or on("start")) then
-		selectedQueue = nil; waitingAction = nil; lobbyReadyAt = nil; menuMissingAt = nil; startAttempts = 0
-		setLabelText(status, "Idle | choose settings, then enable Full gameplay loop")
+	if not (isOn("loop") or isOn("start")) then
+		activeQueueZone = nil; pendingAction = nil; lobbySettledAt = nil; menuAbsentAt = nil; startTries = 0
+		writeLabel(loopStatusLbl, "Idle | choose settings, then enable Full gameplay loop")
 		return
 	end
-	local visibleMenu = menuVisible()
-	if not visibleMenu and (inGame() or workspace:GetAttribute("RundeZustand") ~= nil) then
-		selectedQueue = nil; waitingAction = nil; lobbyReadyAt = nil; menuMissingAt = nil
-		setLabelText(status, "Waiting for lobby | Ingame=" .. tostring(workspace:GetAttribute("Ingame")) .. " / round=" .. tostring(workspace:GetAttribute("RundeZustand")))
+	local openMenu = isStageMenuOpen()
+	if not openMenu and (inMatch() or Wk:GetAttribute("RundeZustand") ~= nil) then
+		activeQueueZone = nil; pendingAction = nil; lobbySettledAt = nil; menuAbsentAt = nil
+		writeLabel(loopStatusLbl, "Waiting for lobby | Ingame=" .. tostring(Wk:GetAttribute("Ingame")) .. " / round=" .. tostring(Wk:GetAttribute("RundeZustand")))
 		return
 	end
-	if endState then
-		if menuVisible() or voted then endState = nil; voted = false
-		else setLabelText(status, "Waiting for round results to close"); return end
-	end
-	if not lobbyReadyAt then lobbyReadyAt = now end
-	if now - lobbyReadyAt < 3 then setLabelText(status, "Lobby loaded | allowing 3 seconds to settle"); return end
-	local s = menuState
-	if visibleMenu then
-		local display = readDisplayedMenu()
-		if type(s) ~= "table" then s = display
-		elseif display and (display.Welt ~= s.Welt or display.Level ~= tonumber(s.Level) or display.Schwierigkeit ~= s.Schwierigkeit or display.CountdownBis and not s.CountdownBis) and now - menuAt > 1.5 then
-			s = display
+	if roundEndData then
+		if isStageMenuOpen() or voteSent then
+			roundEndData = nil; voteSent = false
+		else
+			writeLabel(loopStatusLbl, "Waiting for round results to close")
+			return
 		end
 	end
-	if not visibleMenu or type(s) ~= "table" then
-		if menuVisible() then
-			menuMissingAt = menuMissingAt or now
-			setLabelText(status, "Stage menu open | waiting for fresh server state")
-			if on("loop") and now - menuMissingAt > 8 and now - recoveryAt > 12 then
-				recoveryAt = now; menuMissingAt = nil; menuState = nil; waitingAction = nil
-				fire("PlayMenue", "Aktion", "Verlassen", nil)
-				setLabelText(status, "Refreshing stage menu | re-entering PLAY pad")
+	if not lobbySettledAt then lobbySettledAt = now end
+	if now - lobbySettledAt < 3 then
+		writeLabel(loopStatusLbl, "Lobby loaded | allowing 3 seconds to settle")
+		return
+	end
+	local st = stageMenuData
+	if openMenu then
+		local guiSt = parseMenuFromGui()
+		if type(st) ~= "table" then
+			st = guiSt
+		elseif guiSt and (guiSt.Welt ~= st.Welt or guiSt.Level ~= tonumber(st.Level) or guiSt.Schwierigkeit ~= st.Schwierigkeit or guiSt.CountdownBis and not st.CountdownBis) and now - menuUpdatedAt > 1.5 then
+			st = guiSt
+		end
+	end
+	if not openMenu or type(st) ~= "table" then
+		if isStageMenuOpen() then
+			menuAbsentAt = menuAbsentAt or now
+			writeLabel(loopStatusLbl, "Stage menu open | waiting for fresh server state")
+			if isOn("loop") and now - menuAbsentAt > 8 and now - lastRecoveryTime > 12 then
+				lastRecoveryTime = now; menuAbsentAt = nil; stageMenuData = nil; pendingAction = nil
+				fireRemote("PlayMenue", "Aktion", "Verlassen", nil)
+				writeLabel(loopStatusLbl, "Refreshing stage menu | re-entering PLAY pad")
 			end
 			return
 		end
-		menuMissingAt = nil
-		if now - recoveryAt < 4 then return end
-		if not on("loop") then setLabelText(status, "Waiting for you to enter a PLAY pad"); return end
-		local root, h = rootPart()
-		if not root or not h then setLabelText(status, "Waiting for character"); return end
-		local zone, count = findLobbyEntrance(root)
+		menuAbsentAt = nil
+		if now - lastRecoveryTime < 4 then return end
+		if not isOn("loop") then
+			writeLabel(loopStatusLbl, "Waiting for you to enter a PLAY pad")
+			return
+		end
+		local root, hum = getRootAndHum()
+		if not root or not hum then
+			writeLabel(loopStatusLbl, "Waiting for character")
+			return
+		end
+		local zone, zoneCount = pickQueueZone(root)
 		if zone then
-			local label = tostring(zone:GetAttribute("PlatformId") or zone.Parent.Name)
-			if insideQueue(zone, root) then
-				setLabelText(status, "Inside PLAY pad " .. label .. " | waiting for server stage menu")
-				if recoveryAt > 0 and now - recoveryAt >= 4 and now - recoveryAt < 9 and now - lastEntrance > 3 then
-					lastEntrance = now; recoveryAt = 0
-					local out = zone.CFrame * CFrame.new(zone.Size.X / 2 + 5, 0, 0)
-					teleportLobby(root, h, out)
+			local zLabel = tostring(zone:GetAttribute("PlatformId") or zone.Parent.Name)
+			if isInsideQueueZone(zone, root) then
+				writeLabel(loopStatusLbl, "Inside PLAY pad " .. zLabel .. " | waiting for server stage menu")
+				if lastRecoveryTime > 0 and now - lastRecoveryTime >= 4 and now - lastRecoveryTime < 9 and now - lastPadTime > 3 then
+					lastPadTime = now; lastRecoveryTime = 0
+					moveToLobbySpot(root, hum, zone.CFrame * CFrame.new(zone.Size.X / 2 + 5, 0, 0))
 				end
 			else
-				setLabelText(status, "Teleporting to PLAY pad " .. label)
-				if now - lastEntrance > 3 then
-					lastEntrance = now
-					teleportLobby(root, h, CFrame.new(zone.Position) * root.CFrame.Rotation)
+				writeLabel(loopStatusLbl, "Teleporting to PLAY pad " .. zLabel)
+				if now - lastPadTime > 3 then
+					lastPadTime = now
+					moveToLobbySpot(root, hum, CFrame.new(zone.Position) * root.CFrame.Rotation)
 				end
 			end
 		else
-			local p = config.lobbyPoint
-			if count == 0 and type(p) == "table" and type(p[1]) == "number" and type(p[2]) == "number" and type(p[3]) == "number" then
-				setLabelText(status, "Teleporting to saved entrance | no live queue zones found")
-				if now - lastEntrance > 3 then lastEntrance = now; teleportLobby(root, h, CFrame.new(p[1], p[2], p[3]) * root.CFrame.Rotation) end
-			elseif count == 0 then setLabelText(status, "No PLAY queue zones loaded | waiting")
-			else setLabelText(status, "All normal PLAY pads occupied | waiting for a free pad") end
-		end
-		return
-	end
-	menuMissingAt = nil
-	if not s.IchBinHost then setLabelText(status, "Waiting for host permissions"); return end
-	if s.CountdownBis then waitingAction = nil; startAttempts = 0; setLabelText(status, "Starting selected stage | countdown confirmed"); return end
-	if now - menuAt < 1.5 then setLabelText(status, "Stage menu updated | allowing server state to settle"); return end
-	if waitingAction then
-		local a = waitingAction
-		local confirmed = (a.name == "Welt" and s.Welt == a.value)
-			or (a.name == "Level" and tonumber(s.Level) == a.value and s.Modus ~= "Endless")
-			or (a.name == "Schwierigkeit" and s.Schwierigkeit == a.value)
-		if confirmed and (menuRevision > a.revision or s.fromGui) then
-			waitingAction = nil; lastAction = now
-			setLabelText(status, "Confirmed " .. a.name .. " | waiting before next action"); return
-		elseif now < math.max(a.at + 8, a.retryAfter or 0) then
-			setLabelText(status, "Waiting for server to confirm " .. a.name .. " " .. tostring(a.value or "")); return
-		else waitingAction = nil end
-	end
-	if now - lastAction < 3 then return end
-	local function send(action, value)
-		lastAction = now
-		waitingAction = { name = action, value = value, at = now, revision = menuRevision }
-		if not fire("PlayMenue", "Aktion", action, value) then
-			waitingAction = nil; setLabelText(status, "Could not send " .. action .. " | retrying")
-		else setLabelText(status, "Requested " .. action .. " " .. tostring(value or "") .. " | awaiting confirmation") end
-	end
-	if on("loop") then
-		local wantWorld = pendingWorld or config.world
-		local wantLevel = math.max(1, math.floor(tonumber(pendingLevel or config.level) or 1))
-		if s.Welt ~= wantWorld then
-			local allowed = false
-			for _, w in pairs(s.Welten or {}) do if w.Name == wantWorld and w.Frei then allowed = true; break end end
-			if allowed then send("Welt", wantWorld); return end
-			setLabelText(status, "Waiting for " .. tostring(wantWorld) .. " unlock | target preserved"); return
-		end
-		local open = tonumber(s.Offen) or 0
-		if open < 1 then setLabelText(status, "Waiting for unlocked stages"); return end
-		if wantLevel > open then
-			setLabelText(status, "Stage " .. wantLevel .. " not unlocked yet | server allows " .. open); return
-		end
-		if tonumber(s.Level) ~= wantLevel or s.Modus == "Endless" then send("Level", wantLevel); return end
-		if s.Schwierigkeit ~= config.difficulty then
-			if config.difficulty == "Normal" or (config.difficulty == "Hard" and type(s.HardFrei) == "table" and s.HardFrei[wantLevel]) then
-				send("Schwierigkeit", config.difficulty); return
-			end
-			setLabelText(status, "Selected difficulty not confirmed unlocked; choose it manually"); return
-		end
-	end
-	if s.Spielbar == false then setLabelText(status, "Selected stage is not playable"); return end
-	local screen = pg:FindFirstChild("PlayMenue")
-	local uiRoot = screen and screen:FindFirstChild("Root")
-	local stage = uiRoot and uiRoot:FindFirstChild("Stage")
-	local startButton = stage and stage:FindFirstChild("Start")
-	if not (startButton and startButton:IsA("TextButton") and startButton.Visible and startButton.Text == "Start") then
-		setLabelText(status, "Waiting for enabled Start button"); return
-	end
-	lastSelectedWorld, lastSelectedLevel = s.Welt, tonumber(s.Level) or config.level
-	if on("loop") then
-		pendingWorld, pendingLevel = lastSelectedWorld, lastSelectedLevel
-		config.world, config.level = pendingWorld, pendingLevel; save()
-	end
-	setLabelText(progressLabel, "Progress target: " .. tostring(s.Welt) .. " / Stage " .. tostring(s.Level))
-	if startAttempts >= 3 then
-		setLabelText(status, "Start not confirmed after 3 attempts | check game notice; toggle loop off/on to retry")
-		return
-	end
-	startAttempts = startAttempts + 1
-	send("Start", nil)
-end
-
-local function nearestGong()
-	local ch = character(); local root = ch and ch:FindFirstChild("HumanoidRootPart")
-	if not root then return nil end
-	local best, dist = nil, math.huge
-	for _, g in ipairs(Tags:GetTagged("WellenGongModell")) do
-		if g:IsA("Model") and g:IsDescendantOf(workspace) then
-			local d = (g:GetPivot().Position - root.Position).Magnitude
-			if d < dist then best, dist = g, d end
-		end
-	end
-	return best
-end
-
-local function bounty()
-	local data = invoke("Bounty", "Holen")
-	if not (type(data) == "table" and data.Erfolg and type(data.Ansicht) == "table") then return end
-	for _, period in ipairs({ "Daily", "Weekly" }) do
-		local group = data.Ansicht[period]
-		for _, q in pairs(group and group.Quests or {}) do
-			if not alive or not enabled.bounty then return end
-			if not q.Geholt and not q.Gesperrt and type(q.Fortschritt) == "number" and type(q.Anzahl) == "number" and q.Fortschritt >= q.Anzahl and q.Id ~= nil then
-				local full = false
-				for _, reward in pairs(q.Rewards or {}) do
-					if reward.Art == "Aufsatz" and me:GetAttribute("AttachmentsFull") == true then full = true end
+			local lp = Cfg.lobbyPoint
+			if zoneCount == 0 and type(lp) == "table" and type(lp[1]) == "number" and type(lp[2]) == "number" and type(lp[3]) == "number" then
+				writeLabel(loopStatusLbl, "Teleporting to saved entrance | no live queue zones found")
+				if now - lastPadTime > 3 then
+					lastPadTime = now
+					moveToLobbySpot(root, hum, CFrame.new(lp[1], lp[2], lp[3]) * root.CFrame.Rotation)
 				end
-				if not full then invoke("Bounty", "Abholen", period, q.Id); return end
+			elseif zoneCount == 0 then
+				writeLabel(loopStatusLbl, "No PLAY queue zones loaded | waiting")
+			else
+				writeLabel(loopStatusLbl, "All normal PLAY pads occupied | waiting for a free pad")
+			end
+		end
+		return
+	end
+	menuAbsentAt = nil
+	if not st.IchBinHost then
+		writeLabel(loopStatusLbl, "Waiting for host permissions")
+		return
+	end
+	if st.CountdownBis then
+		pendingAction = nil; startTries = 0
+		writeLabel(loopStatusLbl, "Starting selected stage | countdown confirmed")
+		return
+	end
+	if now - menuUpdatedAt < 1.5 then
+		writeLabel(loopStatusLbl, "Stage menu updated | allowing server state to settle")
+		return
+	end
+	if pendingAction then
+		local act = pendingAction
+		local okConf = (act.name == "Welt" and st.Welt == act.value)
+			or (act.name == "Level" and tonumber(st.Level) == act.value and st.Modus ~= "Endless")
+			or (act.name == "Schwierigkeit" and st.Schwierigkeit == act.value)
+		if okConf and (menuRev > act.revision or st.fromGui) then
+			pendingAction = nil; lastActionTime = now
+			writeLabel(loopStatusLbl, "Confirmed " .. act.name .. " | waiting before next action")
+			return
+		elseif now < math.max(act.at + 8, act.retryAfter or 0) then
+			writeLabel(loopStatusLbl, "Waiting for server to confirm " .. act.name .. " " .. tostring(act.value or ""))
+			return
+		else
+			pendingAction = nil
+		end
+	end
+	if now - lastActionTime < 3 then return end
+	local function dispatchMenuAction(actName, actVal)
+		lastActionTime = now
+		pendingAction = { name = actName, value = actVal, at = now, revision = menuRev }
+		if not fireRemote("PlayMenue", "Aktion", actName, actVal) then
+			pendingAction = nil
+			writeLabel(loopStatusLbl, "Could not send " .. actName .. " | retrying")
+		else
+			writeLabel(loopStatusLbl, "Requested " .. actName .. " " .. tostring(actVal or "") .. " | awaiting confirmation")
+		end
+	end
+	if isOn("loop") then
+		local reqWorld = queuedWorld or Cfg.world
+		local reqLevel = math.max(1, math.floor(tonumber(queuedLevel or Cfg.level) or 1))
+		if st.Welt ~= reqWorld then
+			local unlocked = false
+			for _, wEntry in pairs(st.Welten or {}) do
+				if wEntry.Name == reqWorld and wEntry.Frei then unlocked = true; break end
+			end
+			if unlocked then dispatchMenuAction("Welt", reqWorld); return end
+			writeLabel(loopStatusLbl, "Waiting for " .. tostring(reqWorld) .. " unlock | target preserved")
+			return
+		end
+		local maxOpen = tonumber(st.Offen) or 0
+		if maxOpen < 1 then
+			writeLabel(loopStatusLbl, "Waiting for unlocked stages")
+			return
+		end
+		if reqLevel > maxOpen then
+			writeLabel(loopStatusLbl, "Stage " .. reqLevel .. " not unlocked yet | server allows " .. maxOpen)
+			return
+		end
+		if tonumber(st.Level) ~= reqLevel or st.Modus == "Endless" then
+			dispatchMenuAction("Level", reqLevel)
+			return
+		end
+		if st.Schwierigkeit ~= Cfg.difficulty then
+			if Cfg.difficulty == "Normal" or (Cfg.difficulty == "Hard" and type(st.HardFrei) == "table" and st.HardFrei[reqLevel]) then
+				dispatchMenuAction("Schwierigkeit", Cfg.difficulty)
+				return
+			end
+			writeLabel(loopStatusLbl, "Selected difficulty not confirmed unlocked; choose it manually")
+			return
+		end
+	end
+	if st.Spielbar == false then
+		writeLabel(loopStatusLbl, "Selected stage is not playable")
+		return
+	end
+	local mScreen = GuiRoot:FindFirstChild("PlayMenue")
+	local mRoot = mScreen and mScreen:FindFirstChild("Root")
+	local mStage = mRoot and mRoot:FindFirstChild("Stage")
+	local startBtn = mStage and mStage:FindFirstChild("Start")
+	if not (startBtn and startBtn:IsA("TextButton") and startBtn.Visible and startBtn.Text == "Start") then
+		writeLabel(loopStatusLbl, "Waiting for enabled Start button")
+		return
+	end
+	cachedWorld, cachedLevel = st.Welt, tonumber(st.Level) or Cfg.level
+	if isOn("loop") then
+		queuedWorld, queuedLevel = cachedWorld, cachedLevel
+		Cfg.world, Cfg.level = queuedWorld, queuedLevel
+		persistConfig()
+	end
+	writeLabel(targetProgressLbl, "Progress target: " .. tostring(st.Welt) .. " / Stage " .. tostring(st.Level))
+	if startTries >= 3 then
+		writeLabel(loopStatusLbl, "Start not confirmed after 3 attempts | check game notice; toggle loop off/on to retry")
+		return
+	end
+	startTries = startTries + 1
+	dispatchMenuAction("Start", nil)
+end
+
+local function closestGongModel()
+	local ch = liveChar()
+	local root = ch and ch:FindFirstChild("HumanoidRootPart")
+	if not root then return nil end
+	local bestG, bestD = nil, math.huge
+	for _, gModel in ipairs(TagSvc:GetTagged("WellenGongModell")) do
+		if gModel:IsA("Model") and gModel:IsDescendantOf(Wk) then
+			local dist = (gModel:GetPivot().Position - root.Position).Magnitude
+			if dist < bestD then bestG, bestD = gModel, dist end
+		end
+	end
+	return bestG
+end
+
+local function claimBounties()
+	local res = invokeRemote("Bounty", "Holen")
+	if not (type(res) == "table" and res.Erfolg and type(res.Ansicht) == "table") then return end
+	for _, bucket in ipairs({ "Daily", "Weekly" }) do
+		local grp = res.Ansicht[bucket]
+		for _, qItem in pairs(grp and grp.Quests or {}) do
+			if not HubActive or not TogglesState.bounty then return end
+			if not qItem.Geholt and not qItem.Gesperrt and type(qItem.Fortschritt) == "number" and type(qItem.Anzahl) == "number" and qItem.Fortschritt >= qItem.Anzahl and qItem.Id ~= nil then
+				local invFull = false
+				for _, rew in pairs(qItem.Rewards or {}) do
+					if rew.Art == "Aufsatz" and Me:GetAttribute("AttachmentsFull") == true then invFull = true end
+				end
+				if not invFull then
+					invokeRemote("Bounty", "Abholen", bucket, qItem.Id)
+					return
+				end
 			end
 		end
 	end
 end
 
-local function wheel()
-	local s = invoke("Gluecksrad", "Status")
-	if alive and enabled.wheel and type(s) == "table" and s.Geladen and s.Frei == true then invoke("Gluecksrad", "Drehen") end
+local function spinFreeWheel()
+	local st = invokeRemote("Gluecksrad", "Status")
+	if HubActive and TogglesState.wheel and type(st) == "table" and st.Geladen and st.Frei == true then
+		invokeRemote("Gluecksrad", "Drehen")
+	end
 end
 
-local function starter()
-	local s = invoke("StarterKiste", "Status")
-	if alive and enabled.starter and type(s) == "table" and s.Geladen and s.InGruppe and not s.Voll and not s.Geholt then invoke("StarterKiste", "Abholen") end
+local function claimStarterBox()
+	local st = invokeRemote("StarterKiste", "Status")
+	if HubActive and TogglesState.starter and type(st) == "table" and st.Geladen and st.InGruppe and not st.Voll and not st.Geholt then
+		invokeRemote("StarterKiste", "Abholen")
+	end
 end
 
-local function christmas()
-	local s = invoke("Weihnachten", "Holen")
-	if alive and enabled.christmas and type(s) == "table" and s.Geladen then invoke("Weihnachten", "Abholen", "alle") end
+local function claimHolidayPass()
+	local st = invokeRemote("Weihnachten", "Holen")
+	if HubActive and TogglesState.christmas and type(st) == "table" and st.Geladen then
+		invokeRemote("Weihnachten", "Abholen", "alle")
+	end
 end
 
-local function castle()
-	local modules = RS:FindFirstChild("GameModules"); local mod = modules and modules:FindFirstChild("BurgConfig")
-	if not mod then return end
-	local ok, c = pcall(require, mod)
-	if not ok or type(c) ~= "table" then return end
-	local price = c.preis(c.vonSpieler(me))
-	if alive and enabled.castle and type(price) == "number" and (tonumber(me:GetAttribute("Gold")) or 0) >= price then invoke("Weapons", "BurgLevelUp") end
+local function upgradeCastle()
+	local gMod = RepSvc:FindFirstChild("GameModules")
+	local cfgMod = gMod and gMod:FindFirstChild("BurgConfig")
+	if not cfgMod then return end
+	local ok, cTbl = pcall(require, cfgMod)
+	if not ok or type(cTbl) ~= "table" then return end
+	local cost = cTbl.preis(cTbl.vonSpieler(Me))
+	if HubActive and TogglesState.castle and type(cost) == "number" and (tonumber(Me:GetAttribute("Gold")) or 0) >= cost then
+		invokeRemote("Weapons", "BurgLevelUp")
+	end
 end
 
-local function worker(key, interval, fn)
+local function startRewardTask(flagKey, delaySec, taskFn)
 	task.spawn(function()
-		while alive do
-			if on(key) and not inGame() then pcall(fn) end
-			task.wait(interval)
+		while HubActive do
+			if isOn(flagKey) and not inMatch() then pcall(taskFn) end
+			task.wait(delaySec)
 		end
 	end)
 end
 
-worker("bounty", 15, bounty)
-worker("wheel", 60, wheel)
-worker("starter", 60, starter)
-worker("christmas", 60, christmas)
-worker("castle", 12, castle)
+startRewardTask("bounty", 15, claimBounties)
+startRewardTask("wheel", 60, spinFreeWheel)
+startRewardTask("starter", 60, claimStarterBox)
+startRewardTask("christmas", 60, claimHolidayPass)
+startRewardTask("castle", 12, upgradeCastle)
 
-local lastGong, lastPulse, lastEquip = 0, 0, 0
-local lastAmmo, lastAmmoChange = nil, 0
-local function combatMessage(message) setLabelText(combatStatus, message) end
-
-local function resetCombat()
-	chosen, locked, farmGoal = nil, nil, nil
-	lastPlan = 0; lastAmmo = nil; lastAmmoChange = 0; rejectedPos = nil; rejectedUntil = 0
-	release()
+local lastGongTime, lastFirePulse, lastEquipTime = 0, 0, 0
+local lastAmmoVal, lastAmmoTick = nil, 0
+local function setCombatStatus(msg)
+	writeLabel(combatStatusLbl, msg)
 end
 
-local function combatTick()
-	if not (active("farm") or active("shoot") or on("aim") or on("silent") or active("equip")) then
-		resetCombat(); combatMessage("Idle | enable autofarm or auto shoot"); return
+local function clearCombatState()
+	aimedPart, lockedPart, hoverSpot = nil, nil, nil
+	lastPlanTime = 0; lastAmmoVal = nil; lastAmmoTick = 0; blockedSpot = nil; blockedUntil = 0
+	releaseBlaster()
+end
+
+local function stepCombat()
+	if not (isActive("farm") or isActive("shoot") or isOn("aim") or isOn("silent") or isActive("equip")) then
+		clearCombatState()
+		setCombatStatus("Idle | enable autofarm or auto shoot")
+		return
 	end
-	if not inGame() or endState then resetCombat(); combatMessage("Waiting for battle"); return end
-	local root, h, ch = rootPart()
-	if not root then resetCombat(); combatMessage("Waiting for living character"); return end
-	if workspace:GetAttribute("KarteFertig") == false then resetCombat(); combatMessage("Waiting for map loading"); return end
-	combatModules()
-	local tool = weapon()
+	if not inMatch() or roundEndData then
+		clearCombatState()
+		setCombatStatus("Waiting for battle")
+		return
+	end
+	local root, hum, ch = getRootAndHum()
+	if not root then
+		clearCombatState()
+		setCombatStatus("Waiting for living character")
+		return
+	end
+	if Wk:GetAttribute("KarteFertig") == false then
+		clearCombatState()
+		setCombatStatus("Waiting for map loading")
+		return
+	end
+	loadCombatHelpers()
+	local tool = equippedBlaster()
 	if not tool then
-		release()
-		if active("equip") and os.clock() - lastEquip > 0.1 then
-			lastEquip = os.clock()
-			local bp = me:FindFirstChildOfClass("Backpack")
+		releaseBlaster()
+		if isActive("equip") and os.clock() - lastEquipTime > 0.1 then
+			lastEquipTime = os.clock()
+			local bp = Me:FindFirstChildOfClass("Backpack")
 			if bp then
-				for _, t in ipairs(bp:GetChildren()) do
-					if isWeapon(t) then h:EquipTool(t); break end
+				for _, item in ipairs(bp:GetChildren()) do
+					if isBlasterTool(item) then hum:EquipTool(item); break end
 				end
 			end
 		end
-		combatMessage("Waiting for equipped weapon"); return
+		setCombatStatus("Waiting for equipped weapon")
+		return
 	end
-	if me:GetAttribute("WaffeBereit") == false then release(); combatMessage("Weapon controller loading"); return end
-	local cam = workspace.CurrentCamera
-	if not cam then release(); combatMessage("Waiting for camera"); return end
-	if active("farm") then
-		if not valid(locked) or not farmGoal or os.clock() - lastPlan > 0.01 then
-			lastPlan = os.clock()
-			locked, farmGoal, chosen = selectFarm(root, ch, tool)
+	if Me:GetAttribute("WaffeBereit") == false then
+		releaseBlaster()
+		setCombatStatus("Weapon controller loading")
+		return
+	end
+	local cam = Wk.CurrentCamera
+	if not cam then
+		releaseBlaster()
+		setCombatStatus("Waiting for camera")
+		return
+	end
+	if isActive("farm") then
+		if not isZombieTargetValid(lockedPart) or not hoverSpot or os.clock() - lastPlanTime > 0.01 then
+			lastPlanTime = os.clock()
+			lockedPart, hoverSpot, aimedPart = chooseFarmTarget(root, ch, tool)
 		end
-		if valid(locked) and farmGoal then
-			chosen = aimPart(locked.Parent, cam.CFrame.Position, tool)
-			if not chosen then
-				release()
-				combatMessage("Repositioning | searching for clear shot")
-				if (root.Position - farmGoal).Magnitude < 3 then
-					rejectedPos, rejectedUntil = farmGoal, os.clock() + 5
-					lastPlan = 0; farmGoal = nil
+		if isZombieTargetValid(lockedPart) and hoverSpot then
+			aimedPart = pickZombieHitbox(lockedPart.Parent, cam.CFrame.Position, tool)
+			if not aimedPart then
+				releaseBlaster()
+				setCombatStatus("Repositioning | searching for clear shot")
+				if (root.Position - hoverSpot).Magnitude < 3 then
+					blockedSpot, blockedUntil = hoverSpot, os.clock() + 5
+					lastPlanTime = 0; hoverSpot = nil
 				end
 				return
 			end
 		else
-			chosen = target(true)
-			if not chosen then release(); combatMessage("No clear hover point or living target | retrying"); return end
+			aimedPart = findBestTarget(true)
+			if not aimedPart then
+				releaseBlaster()
+				setCombatStatus("No clear hover point or living target | retrying")
+				return
+			end
 		end
 	else
-		locked, farmGoal = nil, nil
-		chosen = target(true)
+		lockedPart, hoverSpot = nil, nil
+		aimedPart = findBestTarget(true)
 	end
-	if not chosen then release(); combatMessage("Waiting for visible zombies"); return end
-	if not active("shoot") then release(); combatMessage("Tracking " .. chosen.Parent.Name .. " | auto shoot off"); return end
-	if UIS:GetFocusedTextBox() then release(); combatMessage("Paused | text field focused"); return end
-	local delta = chosen.Position - cam.CFrame.Position
-	if delta.Magnitude < 0.2 or not shotHits(cam.CFrame.Position, chosen, tool) then
-		release(); combatMessage("Shot obstructed | finding another position"); lastPlan = 0; return
+	if not aimedPart then
+		releaseBlaster()
+		setCombatStatus("Waiting for visible zombies")
+		return
 	end
-	cam.CFrame = CFrame.lookAt(cam.CFrame.Position, chosen.Position)
+	if not isActive("shoot") then
+		releaseBlaster()
+		setCombatStatus("Tracking " .. aimedPart.Parent.Name .. " | auto shoot off")
+		return
+	end
+	if InputSvc:GetFocusedTextBox() then
+		releaseBlaster()
+		setCombatStatus("Paused | text field focused")
+		return
+	end
+	local delta = aimedPart.Position - cam.CFrame.Position
+	if delta.Magnitude < 0.2 or not canHitPart(cam.CFrame.Position, aimedPart, tool) then
+		releaseBlaster()
+		setCombatStatus("Shot obstructed | finding another position")
+		lastPlanTime = 0
+		return
+	end
+	cam.CFrame = CFrame.lookAt(cam.CFrame.Position, aimedPart.Position)
 	local now = os.clock()
-	if held ~= tool then release(); lastAmmo = nil; lastAmmoChange = now end
-	local ammo = tool:GetAttribute("_ammo")
-	if ammo ~= lastAmmo then lastAmmo = ammo; lastAmmoChange = now end
-	if not held then
-		local ok, err = pcall(tool.Activate, tool)
-		if not ok then combatMessage("Weapon activation failed: " .. tostring(err)); return end
-		held = tool; lastPulse = now
-	elseif tool:GetAttribute("_reloading") ~= true and now - lastPulse > 0.01 then
-		lastPulse = now
-		pcall(held.Deactivate, held); pcall(held.Activate, held)
+	if activeHeldTool ~= tool then
+		releaseBlaster()
+		lastAmmoVal = nil; lastAmmoTick = now
 	end
-	combatMessage((tool:GetAttribute("_reloading") == true and "Reloading | " or "Attacking | ") .. chosen.Parent.Name .. " | ammo " .. tostring(ammo or "?"))
+	local ammo = tool:GetAttribute("_ammo")
+	if ammo ~= lastAmmoVal then
+		lastAmmoVal = ammo; lastAmmoTick = now
+	end
+	if not activeHeldTool then
+		local ok, err = pcall(tool.Activate, tool)
+		if not ok then
+			setCombatStatus("Weapon activation failed: " .. tostring(err))
+			return
+		end
+		activeHeldTool = tool; lastFirePulse = now
+	elseif tool:GetAttribute("_reloading") ~= true and now - lastFirePulse > 0.01 then
+		lastFirePulse = now
+		pcall(activeHeldTool.Deactivate, activeHeldTool)
+		pcall(activeHeldTool.Activate, activeHeldTool)
+	end
+	setCombatStatus((tool:GetAttribute("_reloading") == true and "Reloading | " or "Attacking | ") .. aimedPart.Parent.Name .. " | ammo " .. tostring(ammo or "?"))
 end
 
-local function gongTick()
-	if not active("gong") or not inGame() or endState or workspace:GetAttribute("RundeGongStumm") ~= false or os.clock() - lastGong < 0.5 then return end
-	local g = nearestGong()
-	if g then
-		local root, h = rootPart()
+local function stepGong()
+	if not isActive("gong") or not inMatch() or roundEndData or Wk:GetAttribute("RundeGongStumm") ~= false or os.clock() - lastGongTime < 0.5 then return end
+	local gong = closestGongModel()
+	if gong then
+		local root, hum = getRootAndHum()
 		if not root then return end
-		local pos = g:GetPivot().Position
-		if (root.Position - pos).Magnitude <= 12 then
-			lastGong = os.clock(); fire("Runde", "GongTreffer", g, "Taste")
-		elseif on("loop") and not valid(locked) then
-			lastGong = os.clock(); h:MoveTo(pos)
+		local gPos = gong:GetPivot().Position
+		if (root.Position - gPos).Magnitude <= 12 then
+			lastGongTime = os.clock()
+			fireRemote("Runde", "GongTreffer", gong, "Taste")
+		elseif isOn("loop") and not isZombieTargetValid(lockedPart) then
+			lastGongTime = os.clock()
+			hum:MoveTo(gPos)
 		end
 	end
 end
 
-local function attr(n) return workspace:GetAttribute(n) end
-local function show(v) return v == nil and "—" or tostring(v) end
-local function updateStats()
-	local wave, waves = attr("RundeWelle"), attr("RundeWellen")
-	local hp, max = attr("TorLeben"), attr("TorMaxLeben")
-	if (attr("TorAnzahl") or 1) >= 2 then
-		hp = (attr("TorLeben_1") or 0) + (attr("TorLeben_2") or 0)
-		max = (attr("TorMaxLeben_1") or 0) + (attr("TorMaxLeben_2") or 0)
+local function readWkAttr(name) return Wk:GetAttribute(name) end
+local function fmtVal(val) return val == nil and "—" or tostring(val) end
+local function refreshStats()
+	local curWave, totalWaves = readWkAttr("RundeWelle"), readWkAttr("RundeWellen")
+	local gateHp, gateMax = readWkAttr("TorLeben"), readWkAttr("TorMaxLeben")
+	if (readWkAttr("TorAnzahl") or 1) >= 2 then
+		gateHp = (readWkAttr("TorLeben_1") or 0) + (readWkAttr("TorLeben_2") or 0)
+		gateMax = (readWkAttr("TorMaxLeben_1") or 0) + (readWkAttr("TorMaxLeben_2") or 0)
 	end
-	local total, defeated = attr("RundeGegnerGesamt"), attr("RundeGegnerBesiegt") or 0
-	setLabelText(statWave, "Wave: " .. show(wave) .. " / " .. show(waves))
-	setLabelText(statGate, "Castle health: " .. show(hp) .. " / " .. show(max))
-	setLabelText(statEnemies, "Remaining enemies: " .. show(type(total) == "number" and math.max(0, total - defeated) or nil))
-	setLabelText(statGold, "Gold: " .. show(me:GetAttribute("Gold")))
-	setLabelText(statBoss, "Boss: " .. show(attr("RundeBoss")))
-	setLabelText(statRaid, "Raid: " .. show(attr("RaidZustand")) .. " | " .. show(attr("RaidBoss")))
-	setLabelText(statPower, "Power: " .. show(me:GetAttribute("GesamtPower")))
-	if inGame() then setLabelText(status, "In battle | Wave " .. show(wave) .. " / " .. show(waves)) end
+	local totEnemies, deadEnemies = readWkAttr("RundeGegnerGesamt"), readWkAttr("RundeGegnerBesiegt") or 0
+	writeLabel(statWaveLbl, "Wave: " .. fmtVal(curWave) .. " / " .. fmtVal(totalWaves))
+	writeLabel(statGateLbl, "Castle health: " .. fmtVal(gateHp) .. " / " .. fmtVal(gateMax))
+	writeLabel(statEnemiesLbl, "Remaining enemies: " .. fmtVal(type(totEnemies) == "number" and math.max(0, totEnemies - deadEnemies) or nil))
+	writeLabel(statGoldLbl, "Gold: " .. fmtVal(Me:GetAttribute("Gold")))
+	writeLabel(statBossLbl, "Boss: " .. fmtVal(readWkAttr("RundeBoss")))
+	writeLabel(statRaidLbl, "Raid: " .. fmtVal(readWkAttr("RaidZustand")) .. " | " .. fmtVal(readWkAttr("RaidBoss")))
+	writeLabel(statPowerLbl, "Power: " .. fmtVal(Me:GetAttribute("GesamtPower")))
+	if inMatch() then
+		writeLabel(loopStatusLbl, "In battle | Wave " .. fmtVal(curWave) .. " / " .. fmtVal(totalWaves))
+	end
 end
 
-local function shutdown()
-	if not alive then return end
-	alive = false
-	release()
-	clearFlight()
-	restoreSpeed()
-	pcall(function() Run:UnbindFromRenderStep(renderName) end)
-	if controller and originalShoot then pcall(function() controller.shoot = originalShoot end) end
-	for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
-	table.clear(connections)
+local function cleanupHub()
+	if not HubActive then return end
+	HubActive = false
+	releaseBlaster()
+	teardownMover()
+	restoreWalkSpeed()
+	pcall(function() RunLoop:UnbindFromRenderStep(aimRenderStepName) end)
+	if blasterCtrl and baseShootFn then pcall(function() blasterCtrl.shoot = baseShootFn end) end
+	for _, conn in ipairs(BoundConns) do pcall(function() conn:Disconnect() end) end
+	table.clear(BoundConns)
 end
 
-env[ID] = shutdown
-connect(me.CharacterRemoving, function() resetCombat(); clearFlight(); restoreSpeed() end)
-connect(Run.Heartbeat, function()
-	if not alive then return end
-	local ok, err = pcall(movementTick)
-	if not ok then pcall(function() combatMessage("Movement error: " .. tostring(err)) end) end
-	local combatOK, combatErr = pcall(combatTick)
-	if not combatOK then release(); pcall(function() combatMessage("Combat error: " .. tostring(combatErr)) end) end
+GlobalEnv[HubCleanupKey] = cleanupHub
+bindConn(Me.CharacterRemoving, function()
+	clearCombatState()
+	teardownMover()
+	restoreWalkSpeed()
 end)
 
-uiReady = true
-save()
-
-local wasInGame = false
-local function stateTick()
-	local nowInGame = inGame()
-	if nowInGame and not wasInGame and not menuVisible() then
-		menuState = nil; endState = nil; voted = false; resetCombat()
-		selectedQueue = nil; waitingAction = nil; lobbyReadyAt = nil; menuMissingAt = nil
-		if pendingWorld then lastSelectedWorld = pendingWorld; lastSelectedLevel = pendingLevel end
+bindConn(RunLoop.Heartbeat, function()
+	if not HubActive then return end
+	local mOk, mErr = pcall(stepMovement)
+	if not mOk then pcall(function() setCombatStatus("Movement error: " .. tostring(mErr)) end) end
+	local cOk, cErr = pcall(stepCombat)
+	if not cOk then
+		releaseBlaster()
+		pcall(function() setCombatStatus("Combat error: " .. tostring(cErr)) end)
 	end
-	wasInGame = nowInGame
-	if nowInGame then
-		local w = workspace:GetAttribute("RundeWelt")
-		if type(w) == "string" then lastSelectedWorld = w end
-		local stage = workspace:GetAttribute("RundeLevel")
-		if type(stage) == "number" then lastSelectedLevel = stage end
+end)
+
+GuiInitialized = true
+persistConfig()
+
+local prevInMatch = false
+local function stepMatchState()
+	local nowInMatch = inMatch()
+	if nowInMatch and not prevInMatch and not isStageMenuOpen() then
+		stageMenuData = nil; roundEndData = nil; voteSent = false; clearCombatState()
+		activeQueueZone = nil; pendingAction = nil; lobbySettledAt = nil; menuAbsentAt = nil
+		if queuedWorld then cachedWorld = queuedWorld; cachedLevel = queuedLevel end
+	end
+	prevInMatch = nowInMatch
+	if nowInMatch then
+		local wAttr = Wk:GetAttribute("RundeWelt")
+		if type(wAttr) == "string" then cachedWorld = wAttr end
+		local lAttr = Wk:GetAttribute("RundeLevel")
+		if type(lAttr) == "number" then cachedLevel = lAttr end
 	end
 end
 
 task.spawn(function()
-	while alive do
-		pcall(stateTick)
-		pcall(skipAllTick)
-		pcall(finishRound)
-		local ok, err = pcall(lobbyTick)
-		if not ok and (on("loop") or on("start")) then pcall(function() setLabelText(status, "Lobby error: " .. tostring(err)) end) end
-		pcall(gongTick)
+	while HubActive do
+		pcall(stepMatchState)
+		pcall(stepSkipAll)
+		pcall(stepRoundEnd)
+		local lOk, lErr = pcall(stepLobbyLoop)
+		if not lOk and (isOn("loop") or isOn("start")) then
+			pcall(function() writeLabel(loopStatusLbl, "Lobby error: " .. tostring(lErr)) end)
+		end
+		pcall(stepGong)
 		task.wait(0.2)
 	end
 end)
 
 task.spawn(function()
-	while alive do
-		pcall(updateStats)
+	while HubActive do
+		pcall(refreshStats)
 		task.wait(1)
 	end
 end)
 
-notify("BrN Hub loaded! Press K to toggle the UI.")
+pushNotify("BrN Hub loaded! Press K to toggle the UI.")
