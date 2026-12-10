@@ -253,5 +253,10 @@
     "Name": "Street Soccer Pro",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/ssp.lua",
     "Status": "Working"
+  },
+  "139613881315988": {
+    "Name": "Zombie Castle Defense",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/zcd.lua",
+    "Status": "Working"
   }
 }
