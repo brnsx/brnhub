@@ -248,5 +248,10 @@
     "Name": "Fight In A Town",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/fightinatown.lua",
     "Status": "Working"
+  },
+  "119242658671952": {
+    "Name": "Street Soccer Pro",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/ssp.lua",
+    "Status": "Working"
   }
 }
