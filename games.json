@@ -258,5 +258,10 @@
     "Name": "Zombie Castle Defense",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/zcd.lua",
     "Status": "Working"
+  },
+  "119048529960596": {
+    "Name": "Restaurant Tycoon 3",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/rt3.lua",
+    "Status": "Working"
   }
 }
