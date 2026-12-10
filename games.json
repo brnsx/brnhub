@@ -263,5 +263,10 @@
     "Name": "Restaurant Tycoon 3",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/rt3.lua",
     "Status": "Working"
+  },
+  "13772394625": {
+    "Name": "Blade Ball",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/bladeball.lua",
+    "Status": "Working"
   }
 }
