@@ -268,5 +268,25 @@
     "Name": "Blade Ball",
     "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/bladeball.lua",
     "Status": "Working"
+  },
+  "1962086868": {
+    "Name": "Tower Of Hell",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/toh.lua",
+    "Status": "Working"
+  },
+  "893973440": {
+    "Name": "Flee The Facility",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/ftf.lua",
+    "Status": "Working"
+  },
+  "72858262610964": {
+    "Name": "Tap Simulator REBORN",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/tsr.lua",
+    "Status": "Working"
+  },
+  "13822889": {
+    "Name": "Lumber Tycoon 2",
+    "ScriptURL": "https://raw.githubusercontent.com/brnsx/brnhub/refs/heads/main/games/lt2.lua",
+    "Status": "Working"
   }
 }
